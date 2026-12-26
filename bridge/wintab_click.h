@@ -1,87 +1,256 @@
-/* Included in mouse.c after send_mouse_input. XI2 raw events normally precede
- * a core X button event with the same timestamp. Let Wine handle that event.
- * Only fill a gap if the batch ends or the next tip transition arrives. */
-struct bridge_edge {
-    HWND target;
-    POINT pos;
+/* Included in mouse.c after send_mouse_input.
+ *
+ * The X server merges all pointer devices into one. It reports a button press
+ * only if no other device holds that button. If a compositor drops a release,
+ * the button stays held and later clicks of BOTH devices disappear. Raw XI2
+ * events are not merged, so they show what really happened.
+ *
+ * A raw event precedes the ordinary event with the same timestamp. Let Wine
+ * handle that one if it comes. Fill the gap only if the event batch ends or the
+ * next transition arrives without it. */
+struct bridge_edge
+{
+    unsigned int source;
+    unsigned int button;            /* X number. 0 marks an unused entry */
+    BOOL down, positioned;
     DWORD time;
-    BOOL down, has_position;
+    double position[2];
+    HWND hwnd;
 };
 
-static __thread struct {
-    struct bridge_edge pending;
-    HWND pressed;
-    DWORD native[2], supplied[2];
-    BOOL native_valid[2], supplied_valid[2];
+static __thread struct
+{
+    struct bridge_edge pending;     /* raw event waiting for its ordinary twin */
+    struct bridge_edge native;      /* ordinary event that came first */
+    struct bridge_edge supplied[32];/* already sent. The late twin is ignored */
+    unsigned int next;
+    struct
+    {
+        HWND hwnd;
+        BOOL down;
+        BOOL supplied;              /* the press came from here, so the release must too */
+        BOOL stale;                 /* released here before the X server noticed */
+    } held[BRIDGE_MOUSE + 1][BRIDGE_BUTTONS + 1];
+    POINT pointer;                  /* root position of the latest pointer motion */
 } bridge_click;
 
-void bridge_flush_click(void);
-void bridge_tip(HWND target, POINT pos, DWORD time, BOOL down);
+static BOOL bridge_same(const struct bridge_edge *edge, unsigned int button, BOOL down, DWORD time)
+{
+    return edge->button == button && edge->down == !!down && edge->time == time;
+}
+
+static void bridge_expect_twin(unsigned int button, BOOL down, DWORD time)
+{
+    bridge_click.supplied[bridge_click.next++ % ARRAY_SIZE(bridge_click.supplied)] =
+        (struct bridge_edge){.button = button, .down = !!down, .time = time};
+}
+
+static int bridge_ignore_error(Display *display, XErrorEvent *event, void *arg)
+{
+    return 1;   /* A window can close between two requests. */
+}
+
+/* Ask the X server which window is on top at a root position. Only it knows the
+ * stacking order and the windows of other applications. Returns 0 if the window
+ * is not ours. Call it with bridge_ignore_error in place. */
+static HWND bridge_top_window(int x, int y)
+{
+    struct x11drv_thread_data *data = x11drv_thread_data();
+    Window root = DefaultRootWindow(data->display), window = root, child;
+    HWND hwnd = 0;
+    int dx, dy, level;
+
+    for (level = 0; level < 16; ++level)
+    {
+        if (!XTranslateCoordinates(data->display, root, window, x, y, &dx, &dy, &child) || !child) return 0;
+        window = child;
+        if (!XFindContext(data->display, window, winContext, (char **)&hwnd)) break;
+        if (window == data->clip_window) hwnd = NtUserGetForegroundWindow();
+        if (hwnd) break;
+    }
+    return NtUserGetWindowThread(hwnd, NULL) == GetCurrentThreadId() ? hwnd : 0;
+}
+
+/* Our window under a pen position. Needs a few round trips, for rare cases only. */
+static HWND bridge_pen_window(const double *position, POINT *pos)
+{
+    Display *display = x11drv_thread_data()->display;
+    Window root = DefaultRootWindow(display), ignored;
+    unsigned int width = 0, height = 0, border, depth;
+    int x, y;
+    HWND hwnd;
+
+    X11DRV_expect_error(display, bridge_ignore_error, NULL);
+    /* DisplayWidth() keeps the size from startup. The layout may have changed. */
+    XGetGeometry(display, root, &ignored, &x, &y, &width, &height, &border, &depth);
+    /* Undo the scaling to tablet units. The margin absorbs its rounding. */
+    x = floor(position[0] * width + 1.0 / 256);
+    y = floor(position[1] * height + 1.0 / 256);
+    hwnd = bridge_top_window(x, y);
+    X11DRV_check_error();
+    *pos = root_to_virtual_screen(x, y);
+    return hwnd;
+}
+
+/* Our window under the mouse. The queue can hold several clicks, so the place
+ * of this one is the latest motion Wine has seen, not where the pointer is now.
+ * That motion can be old if the pointer went to another application. */
+static HWND bridge_mouse_window(void)
+{
+    Display *display = x11drv_thread_data()->display;
+    Window root = DefaultRootWindow(display), ignored;
+    unsigned int mask;
+    int x = 0, y = 0, dx, dy;
+    HWND hwnd = 0;
+
+    X11DRV_expect_error(display, bridge_ignore_error, NULL);
+    XQueryPointer(display, root, &ignored, &ignored, &x, &y, &dx, &dy, &mask);
+    if (bridge_top_window(x, y)) hwnd = bridge_top_window(bridge_click.pointer.x, bridge_click.pointer.y);
+    X11DRV_check_error();
+    return hwnd;
+}
+
+HWND bridge_window_at(const double *position)
+{
+    POINT pos;
+    return position ? bridge_pen_window(position, &pos) : 0;
+}
+
+static void bridge_supply(HWND hwnd, unsigned int button, BOOL down, DWORD time, const POINT *pos)
+{
+    static const POINT nowhere;
+    UINT flags = down ? button_down_flags[button - 1] : button_up_flags[button - 1];
+    struct x11drv_win_data *data;
+
+    /* A popup can close on the press. Wine must still see the release, or it
+     * believes the button is down. Without a window it uses the cursor position. */
+    if (hwnd && NtUserGetWindowThread(hwnd, NULL) != GetCurrentThreadId()) hwnd = 0;
+    if (down && (data = get_win_data(hwnd)))
+    {
+        window_set_user_time(data, time, FALSE);
+        release_win_data(data);
+    }
+    bridge_expect_twin(button, down, time);
+    send_mouse_input(hwnd, pos ? *pos : nowhere, flags | (pos ? MOUSEEVENTF_ABSOLUTE : 0), 0,
+                     EVENT_x11_time_to_win32_time(time), NULL);
+}
+
+/* A stuck button also keeps the X server's automatic grab, which sends every
+ * pointer event to the window of the lost press. */
+static void bridge_ungrab(void)
+{
+    if (!clipping_cursor) XUngrabPointer(x11drv_thread_data()->display, CurrentTime);
+}
 
 void bridge_flush_click(void)
 {
     struct bridge_edge edge = bridge_click.pending;
-    UINT flags;
-    if (!edge.target) return;
-    bridge_click.pending.target = 0;
-    if (edge.down && edge.target != NtUserGetForegroundWindow())
+    typeof(bridge_click.held[0][0]) *held = &bridge_click.held[edge.source][edge.button];
+    BOOL supplied = held->supplied;
+    HWND hwnd = held->hwnd, under = 0;
+    POINT pos;
+
+    if (!edge.button) return;
+    bridge_click.pending.button = 0;
+    held->down = held->supplied = FALSE;
+    /* A missing mouse click is normal over other applications. Step in only if
+     * the pen is known to block this button. */
+    if (edge.source == BRIDGE_MOUSE)
     {
-        bridge_click.pressed = 0;
-        return;
+        if (edge.down ? !(bridge_lost_buttons() & (1u << (edge.button - 1))) : !supplied) return;
+        if (edge.down) under = bridge_mouse_window();
     }
-    if (NtUserGetWindowThread(edge.target, NULL) != GetCurrentThreadId()) return;
-    flags = edge.down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
-    bridge_click.supplied[edge.down] = edge.time;
-    bridge_click.supplied_valid[edge.down] = TRUE;
-    bridge_count(edge.down ? 8 : 9);
-    if (edge.has_position) flags |= MOUSEEVENTF_ABSOLUTE;
-    send_mouse_input(edge.target, edge.pos, flags, 0,
-                     EVENT_x11_time_to_win32_time(edge.time), NULL);
+    else if (edge.positioned) under = bridge_pen_window(edge.position, &pos);
+    if (edge.down)
+    {
+        if (!under) return;
+        held->hwnd = hwnd = under;
+        held->down = held->supplied = TRUE;
+    }
+    if (edge.source != BRIDGE_MOUSE) bridge_count(edge.down ? COUNT_RECOVERED_DOWN : COUNT_RECOVERED_UP);
+    else if (edge.down) bridge_count(COUNT_MOUSE_RECOVERED);
+    bridge_supply(hwnd, edge.button, edge.down, edge.time, edge.positioned ? &pos : NULL);
 }
 
-void bridge_tip(HWND target, POINT pos, DWORD time, BOOL down)
+/* A raw press or release. */
+void bridge_button(unsigned int source, unsigned int button, BOOL down, DWORD time, const double *position)
 {
-    RECT rect;
-    BOOL has_position = !!target;
+    typeof(bridge_click.held[0][0]) *held = &bridge_click.held[source][button], *mouse;
+
+    if (button < 1 || button > BRIDGE_BUTTONS) return;
     bridge_flush_click();
-    if (down)
+    if (!down && held->stale)
     {
-        bridge_click.pressed = 0;
-        if (!target || NtUserGetWindowThread(target, NULL) != GetCurrentThreadId() ||
-            !NtUserGetWindowRect(target, &rect, 0) || pos.x < rect.left || pos.x >= rect.right ||
-            pos.y < rect.top || pos.y >= rect.bottom) return;
-        bridge_click.pressed = target;
-    }
-    else
-    {
-        /* Opening a menu can move focus before the release. Pair it with
-         * the original press, never start a click in the newly active app. */
-        target = bridge_click.pressed;
-        bridge_click.pressed = 0;
-        if (!target) return;
-    }
-    if (bridge_click.native_valid[down] && bridge_click.native[down] == time)
-    {
-        bridge_click.native_valid[down] = FALSE;
+        held->stale = FALSE;
+        bridge_expect_twin(button, FALSE, time);
         return;
     }
-    bridge_click.pending = (struct bridge_edge){target, pos, time, down, has_position};
+    if (!down && !held->down) return;   /* pressed in another application */
+    held->stale = FALSE;
+    mouse = &bridge_click.held[BRIDGE_MOUSE][button];
+    if (down && source != BRIDGE_MOUSE && mouse->down)
+    {
+        /* The pointer left with this button down and its release was dropped.
+         * Xwayland catches up when the pointer returns. */
+        mouse->down = mouse->supplied = FALSE;
+        mouse->stale = TRUE;
+        bridge_supply(mouse->hwnd, button, FALSE, time, NULL);
+        bridge_ungrab();
+    }
+    if (bridge_same(&bridge_click.native, button, down, time))
+    {
+        held->hwnd = bridge_click.native.hwnd;
+        held->down = down;
+        held->supplied = FALSE;
+        bridge_click.native.button = 0;
+        return;
+    }
+    bridge_click.pending = (struct bridge_edge){source, button, !!down, !!position, time};
+    if (position) memcpy(bridge_click.pending.position, position, sizeof(bridge_click.pending.position));
 }
 
-static BOOL bridge_native_click(DWORD time, BOOL down)
+/* The pen left the surface, but its release was dropped. */
+void bridge_button_lost(unsigned int source, unsigned int button, DWORD time)
 {
-    if (bridge_click.pending.target && bridge_click.pending.time == time &&
-        bridge_click.pending.down == down)
+    typeof(bridge_click.held[0][0]) *held = &bridge_click.held[source][button];
+
+    if (button < 1 || button > BRIDGE_BUTTONS) return;
+    bridge_flush_click();
+    if (held->down) bridge_supply(held->hwnd, button, FALSE, time, NULL);
+    held->down = held->supplied = FALSE;
+    held->stale = TRUE;
+    bridge_ungrab();
+}
+
+/* An ordinary press or release. Returns TRUE if it was already delivered. */
+static BOOL bridge_native_click(HWND hwnd, unsigned int button, BOOL down, DWORD time)
+{
+    unsigned int i;
+
+    if (button < 1 || button > BRIDGE_BUTTONS) return FALSE;
+    if (bridge_same(&bridge_click.pending, button, down, time))
     {
-        bridge_click.pending.target = 0;
+        typeof(bridge_click.held[0][0]) *held = &bridge_click.held[bridge_click.pending.source][button];
+        held->hwnd = hwnd;
+        held->down = down;
+        held->supplied = FALSE;
+        bridge_click.pending.button = 0;
         return FALSE;
     }
-    if (bridge_click.supplied_valid[down] && bridge_click.supplied[down] == time)
-    {
-        bridge_click.supplied_valid[down] = FALSE;
-        return TRUE;
-    }
-    bridge_click.native[down] = time;
-    bridge_click.native_valid[down] = TRUE;
+    for (i = 0; i < ARRAY_SIZE(bridge_click.supplied); ++i)
+        if (bridge_same(&bridge_click.supplied[i], button, down, time))
+        {
+            bridge_click.supplied[i].button = 0;
+            return TRUE;
+        }
+    bridge_click.native = (struct bridge_edge){.button = button, .down = !!down, .time = time, .hwnd = hwnd};
     return FALSE;
+}
+
+/* Ordinary motion. The twin of an earlier raw event would have come before it,
+ * and a recovered press must not arrive after the stroke has moved on. */
+static void bridge_pointer_moved(POINT root)
+{
+    bridge_flush_click();
+    bridge_click.pointer = root;
 }

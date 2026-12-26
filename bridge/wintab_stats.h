@@ -12,6 +12,7 @@ static pthread_once_t bridge_once = PTHREAD_ONCE_INIT;
 static void bridge_prepare(void)
 {
     const char *base = getenv("CSP_BRIDGE_WINTAB_COUNTERS");
+    const size_t size = BRIDGE_COUNTERS * sizeof(*bridge_counts);
     char path[4096];
     int fd, length;
     void *mapping;
@@ -20,16 +21,15 @@ static void bridge_prepare(void)
     if (length <= 0 || length >= sizeof(path)) return;
     fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) return;
-    if (!ftruncate(fd, 44))
+    if (!ftruncate(fd, size))
     {
-        mapping = mmap(NULL, 44, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        mapping = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         if (mapping != MAP_FAILED) __atomic_store_n(&bridge_counts, mapping, __ATOMIC_RELEASE);
     }
     close(fd);
 }
 
-void bridge_count(unsigned int item);
-void bridge_count(unsigned int item)
+void bridge_count(enum bridge_counter item)
 {
     unsigned int *counts = __atomic_load_n(&bridge_counts, __ATOMIC_ACQUIRE);
     if (counts) __atomic_fetch_add(counts + item, 1, __ATOMIC_RELAXED);

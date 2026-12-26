@@ -6,6 +6,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
+import re
 import selectors
 import shutil
 import struct
@@ -19,7 +20,11 @@ from . import runtime as rt, wintab
 FIELDS = ("reply_ms", "enabled", "focused", "focus_changes", "pen_id", "subscriptions",
           "motion", "pressure_samples", "peak", "redraw")
 DRIVER = ("wine_motion", "wine_pressure", "tip_down", "tip_up", "wintab_reads", "wintab_attach",
-          "pointer_down", "pointer_up", "recovered_down", "recovered_up", "other_window_pressure")
+          "pointer_down", "pointer_up", "recovered_down", "recovered_up", "other_window_pressure",
+          "lost_release", "mouse_recovered")
+COUNTERS = (6, 8, 10, 11, len(DRIVER))  # by driver revision
+EVENTS = ("motion", "focus_changes", "wine_motion", "pointer_down", "pointer_up",
+          "recovered_down", "recovered_up", "lost_release", "mouse_recovered")
 MAX_LOG = 512 * 1024
 
 
@@ -138,12 +143,19 @@ def summary(sample, revision=0):
 def read_driver(path):
     try:
         with path.open("rb") as stream:
-            data = stream.read(45)
-            if len(data) in (24, 32, 40, 44):
-                return struct.unpack(f"={len(data) // 4}I", data)
-            return None
-    except (OSError, struct.error):
+            data = stream.read(4 * len(DRIVER) + 1)
+    except OSError:
         return None
+    count = len(data) // 4
+    return struct.unpack(f"={count}I", data) if len(data) % 4 == 0 and count in COUNTERS else None
+
+
+def driver_revision(line):
+    """Revision of the mapped driver from its path in /proc/PID/maps. 0 is system Wine."""
+    if b"/csp-bridge/runners/" not in line:
+        return 0
+    match = re.search(rb"/wintab-[0-9.]+-r([0-9]+)-", line)
+    return int(match[1]) if match else 1
 
 
 def resources(pid):
@@ -171,10 +183,7 @@ def observe(profile, pid, log):
             if driver or b"/winewayland.so" in mapped:
                 break
             time.sleep(0.1)
-        revision = int(b"/csp-bridge/runners/" in driver)
-        for version in range(2, wintab.REVISION + 1):
-            if f"/wintab-11.23-r{version}-".encode() in driver:
-                revision = version
+        revision = driver_revision(driver)
         log.info("start pid=%d release=%s driver_revision=%d", pid, profile.release, revision)
         binary = probe_binary()
         if not is_paint(profile, pid) or not enabled(profile):
@@ -207,10 +216,8 @@ def observe(profile, pid, log):
                 previous = current
                 state = summary(sample, revision)
                 signature = (state, sample["pen_id"], sample["subscriptions"], sample["enabled"])
-                if (signature != last or sample["motion"] or sample.get("wine_motion") or
-                        sample.get("pointer_down") or sample.get("pointer_up") or
-                        sample.get("recovered_down") or sample.get("recovered_up") or
-                        sample["focus_changes"] or sample["reply_ms"] > 100 or now - last_log >= 30):
+                if (signature != last or any(sample.get(key) for key in EVENTS) or
+                        sample["reply_ms"] > 100 or now - last_log >= 30):
                     sample.update(resources(pid))
                     log.info("%s %s", state, " ".join(f"{k}={v}" for k, v in sample.items()))
                     last, last_log = signature, now

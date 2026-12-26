@@ -1,6 +1,7 @@
 """No active tablet or Wine server is needed for these checks."""
 import os
 from pathlib import Path
+import re
 import struct
 import tempfile
 import unittest
@@ -76,6 +77,10 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(diag.read_driver(path)[8:], (2, 3))
         path.write_bytes(struct.pack("=11I", *range(11)))
         self.assertEqual(dict(zip(diag.DRIVER, diag.read_driver(path)))["other_window_pressure"], 10)
+        path.write_bytes(struct.pack("=13I", *range(13)))
+        self.assertEqual(dict(zip(diag.DRIVER, diag.read_driver(path)))["mouse_recovered"], 12)
+        path.write_bytes(struct.pack("=14I", *range(14)))
+        self.assertIsNone(diag.read_driver(path))
         with patch.object(diag, "MAX_LOG", 256):
             old = os.umask(0o077)
             try:
@@ -92,6 +97,19 @@ class Diagnostics(unittest.TestCase):
         for path in logs:
             self.assertLessEqual(path.stat().st_size, 256)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_counters_match_the_driver(self):
+        shared = (Path(diag.__file__).parent / "wintab_shared.h").read_text()
+        names = re.findall(r"COUNT_\w+", shared.split("enum bridge_counter")[1].split("}")[0])
+        self.assertEqual(len(names), len(diag.DRIVER))
+        self.assertEqual(names[-2:], ["COUNT_LOST_RELEASE", "COUNT_MOUSE_RECOVERED"])
+
+    def test_driver_revision(self):
+        line = b"7f00 r-xp 00000000 00:1f 1 /home/a/.local/share/csp-bridge/runners/%s/lib/wine/x86_64-unix/winex11.so"
+        self.assertEqual(diag.driver_revision(line % b"wintab-11.23-r12-0123456789"), 12)
+        self.assertEqual(diag.driver_revision(line % b"wintab-11.23-0123456789"), 1)
+        self.assertEqual(diag.driver_revision(b"7f00 r-xp 0 00:1f 1 /usr/lib/wine/x86_64-unix/winex11.so"), 0)
+        self.assertEqual(diag.driver_revision(b""), 0)
 
     def test_paint_has_no_monitor_pipe_and_assets_are_excluded(self):
         for exe in (self.p.paint, self.p.studio):
