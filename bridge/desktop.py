@@ -1,13 +1,11 @@
 """User-scoped desktop entries, including CELSYS's browser callback."""
-import os
 from importlib.resources import files
 from pathlib import Path
 import shutil
 import sys
 import subprocess as sp
-import tempfile
 import zipfile
-from .runtime import DATA, ROOT, CONFIG, command
+from .runtime import DATA, ROOT, CONFIG, command, replace_file
 
 SCHEME = "x-scheme-handler/clipstudio"
 HANDLER = "csp-bridge-assets.desktop"
@@ -43,10 +41,7 @@ def install_archive():
     source = Path(sys.argv[0]).resolve()
     if source != name.resolve() and source.suffix == ".pyz" and zipfile.is_zipfile(source):
         ROOT.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as tmp:
-            tmp.write(source.read_bytes())
-        os.chmod(tmp.name, 0o755)
-        os.replace(tmp.name, name)
+        replace_file(name, source.read_bytes(), 0o755)
     if not name.is_file():
         raise RuntimeError("Run ./install from the launcher folder first.")
     icons = DATA / "icons/hicolor/scalable/apps"
@@ -64,7 +59,7 @@ def register(replace=False):
     apps = DATA / "applications"
     apps.mkdir(parents=True, exist_ok=True)
     name = install_archive()
-    start = f"{quote(sys.executable)} {quote(name)}"
+    start = f"{quote(sys.executable)} {quote(name)} --dialog"
     entries = {
         "csp-bridge.desktop": ("CSP Bridge", "",
             "Categories=Graphics;2DGraphics;\nKeywords=Paint;CELSYS;Brushes;Assets;\n"

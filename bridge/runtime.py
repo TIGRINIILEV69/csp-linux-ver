@@ -43,6 +43,19 @@ def material_id(url: str) -> str:
     return match[1]
 
 
+def replace_file(path, data, mode=0o600):
+    """Write a file completely or leave the old one."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        try:
+            f.write(data)
+            f.close()
+            os.chmod(f.name, mode)
+            os.replace(f.name, path)
+        except BaseException:
+            os.unlink(f.name)
+            raise
+
+
 def selected() -> str:
     try:
         version = (CONFIG / "active").read_text().strip()
@@ -57,9 +70,13 @@ def select(version: str):
     if version not in RELEASES:
         raise ValueError("Unknown Clip Studio release")
     CONFIG.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=CONFIG, delete=False) as f:
-        f.write(version)
-    os.replace(f.name, CONFIG / "active")
+    replace_file(CONFIG / "active", version.encode())
+
+
+def tail(stream, size=65536):
+    """The end of a file. Long logs have their reason there."""
+    stream.seek(max(0, stream.seek(0, os.SEEK_END) - size))
+    return stream.read().decode(errors="replace").strip()
 
 
 def command(args, **kw):
@@ -71,14 +88,12 @@ def command(args, **kw):
                             timeout=kw.pop("timeout", 60), **kw)
         except sp.TimeoutExpired:
             raise RuntimeError(f"{Path(args[0]).name} timed out. Check for an open dialog.") from None
-        out.seek(0)
-        output = out.read(65536).decode(errors="replace").strip()
         if result.returncode:
-            err.seek(0)
-            tail = (err.read(65536).decode(errors="replace").strip() or output).splitlines()
-            reason = tail[-1][:250] if tail else "Check your installation and try again."
+            lines = (tail(err) or tail(out)).splitlines()
+            reason = lines[-1][:250] if lines else "Check your installation and try again."
             raise RuntimeError(f"{Path(args[0]).name} exited with code {result.returncode}. {reason}")
-        return output
+        out.seek(0)
+        return out.read(65536).decode(errors="replace").strip()
 
 
 class DirectOnly(HTTPRedirectHandler):
@@ -182,11 +197,20 @@ class Profile:
         return child
 
     def running(self):
-        for entry in Path("/proc").glob("[0-9]*/comm"):
+        # A new process is called "wine" for half a second or more. Its arguments
+        # name the application until Wine clears them, so look at both.
+        apps = (b"clipstudio", b"csp_", b"setup.exe")
+        prefix = os.fsencode("WINEPREFIX=" + str(self.prefix))
+        for proc in Path("/proc").glob("[0-9]*"):
             try:
-                if entry.read_text().strip().lower().startswith(("clipstudio", "csp_", "setup.exe")):
-                    if os.fsencode("WINEPREFIX=" + str(self.prefix)) in (entry.parent / "environ").read_bytes().split(b"\0"):
-                        return True
+                name = (proc / "comm").read_bytes().strip().lower()
+                if not name.startswith(apps):
+                    args = (proc / "cmdline").read_bytes().lower().split(b"\0")[:2]
+                    if not name.startswith(b"wine") or not any(
+                            re.split(rb"[/\\]", arg)[-1].startswith(apps) for arg in args):
+                        continue
+                if prefix in (proc / "environ").read_bytes().split(b"\0"):
+                    return True
             except OSError:
                 continue
         return False

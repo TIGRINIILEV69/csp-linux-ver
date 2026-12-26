@@ -7,7 +7,7 @@ if os.environ.get("BRIDGE_WEB_TEST") != "1":
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QEventLoop, QPointF, QRect, QTimer, Qt, QUrl
+from PyQt6.QtCore import QEvent, QEventLoop, QPointF, QRect, QTimer, Qt, QUrl, qInstallMessageHandler
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLabel
 from bridge import store, tablet, ui
@@ -52,11 +52,16 @@ class Interface(unittest.TestCase):
         event.type.return_value = QEvent.Type.TabletRelease
         pad.tabletEvent(event)
         self.assertIn("10% – 90%", label.text())
-        self.assertEqual(len(pad.strokes), 2)
         self.assertIsNone(pad.last)
+        ink = pad.ink.toImage()
+        self.assertGreater(ink.pixelColor(15, 20).alpha(), 0)
+        self.assertEqual(ink.pixelColor(60, 60).alpha(), 0)
+        pad.resize(pad.width() + 50, pad.height() + 50)
+        pad.draw(QPointF(90, 90), QPointF(99, 90), 0.5)
+        self.assertGreater(pad.ink.toImage().pixelColor(15, 20).alpha(), 0, "Resizing keeps the strokes")
         pad.grab()
         pad.reset()
-        self.assertFalse(pad.strokes)
+        self.assertIsNone(pad.ink)
 
     def test_detect_kde_pen(self):
         with patch.dict(os.environ, WAYLAND_DISPLAY="wayland-test"), \
@@ -64,6 +69,41 @@ class Interface(unittest.TestCase):
                 patch.object(tablet, "command", side_effect=["node event3 { }; node event5 { };",
                     "tabletTool = false;", "name = 'Kamvas Pen'; tabletTool = true; outputName = 'HDMI-A-1';"]):
             self.assertEqual(tablet.devices(), [("Kamvas Pen", "/org/kde/KWin/InputDevice/event5", "HDMI-A-1")])
+
+    def test_pen_name_with_an_apostrophe(self):
+        text = """readonly s name = "Mia's Pen"; readonly s sysName = 'event5'; readwrite s outputName = '';"""
+        self.assertEqual(tablet.text_property("name", text), "Mia's Pen")
+        self.assertEqual(tablet.text_property("outputName", text), "")
+        self.assertIsNone(tablet.text_property("missing", text))
+
+    def test_reason_for_a_missing_pen_fix(self):
+        window = Mock()
+        with patch.object(tablet.wintab, "runner", return_value=None), \
+                patch.object(tablet.wintab, "destination", return_value=None), \
+                patch.object(tablet.wintab, "unavailable", return_value="It is for Wine 11.23.") as reason:
+            page = tablet.Tablet(window)
+            page.refresh_fix()
+            self.assertTrue(page.fix.isHidden())
+            self.assertFalse(page.fix_note.isHidden())
+            self.assertIn("11.23", page.fix_note.text())
+            reason.return_value = ""
+            page.refresh_fix()
+            self.assertFalse(page.fix.isHidden())
+            self.assertTrue(page.fix_note.isHidden())
+
+    @unittest.skipUnless(store.WEB, "Requires WebEngine")
+    def test_browser_shutdown_order(self):
+        messages = []
+        previous = qInstallMessageHandler(lambda kind, context, text: messages.append(text))
+        try:
+            page = store.Store(Mock())
+            page.shut_down()
+            page.shut_down()
+            sip.delete(page)
+            app.processEvents()
+        finally:
+            qInstallMessageHandler(previous)
+        self.assertEqual([m for m in messages if "profile" in m], [])
 
     def test_fractional_scale_and_mirror(self):
         screen, pen = Mock(), Mock()

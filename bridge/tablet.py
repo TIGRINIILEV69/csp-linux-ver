@@ -1,12 +1,11 @@
 """Tablet diagnostics via Qt and optional KDE Wayland screen mapping."""
-from collections import deque
 import json
 import os
 import re
 import shutil
 import subprocess as sp
 from PyQt6.QtCore import Qt, QEvent
-from PyQt6.QtGui import QPainter, QPen, QColor, QGuiApplication
+from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QWidget
 
 from .design import Combo, button, card, label, layout, row
@@ -55,6 +54,12 @@ def screen_choices(screens, scales, mirrors):
     return choices, warning
 
 
+def text_property(name, description):
+    # gdbus switches to double quotes if the text has an apostrophe.
+    match = re.search(rf"\b{name} = (?:'([^']*)'|\"([^\"]*)\")", description)
+    return match and (match[1] if match[1] is not None else match[2])
+
+
 def devices():
     if not os.environ.get("WAYLAND_DISPLAY") or not shutil.which("gdbus"):
         return []
@@ -66,10 +71,9 @@ def devices():
         obj = root + "/" + path
         desc = command([*bus, obj], timeout=3)
         if "tabletTool = true" in desc:
-            name = re.search("name = '([^']+)'", desc)
-            output = re.search("outputName = '([^']*)'", desc)
-            if name and output:
-                result.append((name[1], obj, output[1]))
+            name, output = text_property("name", desc), text_property("outputName", desc)
+            if name and output is not None:
+                result.append((name, obj, output))
     return result
 
 
@@ -86,6 +90,8 @@ def map_screen(name, path, output):
 
 
 class Pad(QWidget):
+    """Strokes go into a picture, so a long test does not slow down the next one."""
+
     def __init__(self, value):
         super().__init__()
         self.setMinimumHeight(155)
@@ -94,7 +100,7 @@ class Pad(QWidget):
         self.setCursor(Qt.CursorShape.CrossCursor)
 
     def reset(self):
-        self.strokes, self.last = deque(maxlen=4000), None
+        self.ink, self.last = None, None
         self.low, self.high = 1.0, 0.0
         self.value.setText("Waiting for a pen")
         self.update()
@@ -103,17 +109,34 @@ class Pad(QWidget):
         e.accept()
         if e.type() == QEvent.Type.TabletRelease:
             self.last = None
-            if self.strokes:
+            if self.ink:
                 self.value.setText(f"Pressure range   {self.low:.0%} – {self.high:.0%}")
             return
         if e.pressure() <= 0:
             return
         p = e.position()
         self.low, self.high = min(self.low, e.pressure()), max(self.high, e.pressure())
-        self.strokes.append((self.last or p, p, e.pressure()))
+        self.draw(self.last or p, p, e.pressure())
         self.last = p
         self.value.setText(f"Pen pressure   {e.pressure():.0%}")
         self.update()
+
+    def draw(self, a, b, pressure):
+        ratio = self.devicePixelRatioF()
+        size = self.size() * ratio
+        if self.ink is None or self.ink.size() != size:
+            old, self.ink = self.ink, QPixmap(size)
+            self.ink.setDevicePixelRatio(ratio)
+            self.ink.fill(Qt.GlobalColor.transparent)
+        else:
+            old = None
+        p = QPainter(self.ink)
+        if old:
+            p.drawPixmap(0, 0, old)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor("#414365"), 1 + 18 * pressure, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(a, b)
+        p.end()
 
     def mousePressEvent(self, e):
         self.value.setText("Mouse input  ·  no pressure")
@@ -126,13 +149,11 @@ class Pad(QWidget):
         for x in range(10, self.width(), 18):
             for y in range(10, self.height(), 18):
                 p.drawPoint(x, y)
-        if not self.strokes:
+        if self.ink:
+            p.drawPixmap(0, 0, self.ink)
+        else:
             p.setPen(QColor("#777583"))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Draw lightly, then press harder")
-        for a, b, pressure in self.strokes:
-            p.setPen(QPen(QColor("#414365"), 1 + 18 * pressure, Qt.PenStyle.SolidLine,
-                          Qt.PenCapStyle.RoundCap))
-            p.drawLine(a, b)
         p.end()
 
 
@@ -158,6 +179,9 @@ class Tablet(QWidget):
         self.fix = button("Enable pen fix", self.fix_wine, "pen")
         self.fix.hide()
         tools.addLayout(row(*actions, self.fix, None))
+        self.fix_note = label("", "sub", True)
+        self.fix_note.hide()
+        tools.addWidget(self.fix_note)
         v2 = card(v, "Pressure test", "This pad tests Linux input. In Paint use File → Preferences → Tablet → Wintab.", "pen")
         value = label("", "h")
         self.pad = Pad(value)
@@ -177,12 +201,10 @@ class Tablet(QWidget):
         current = wintab.runner()
         enabled = bool(current)
         upgrade = enabled and current.parent.parent != wintab.destination()
-        try:
-            supported = enabled or (wintab.destination() is not None
-                        and command(["wine", "--version"], timeout=4) == "wine-11.23")
-        except (RuntimeError, OSError, sp.SubprocessError):
-            supported = False
-        self.fix.setVisible(supported)
+        reason = "" if enabled else wintab.unavailable()
+        self.fix_note.setText(reason and "Pen fix unavailable. " + reason)
+        self.fix_note.setVisible(bool(reason))
+        self.fix.setVisible(not reason)
         self.fix.setEnabled(not enabled or upgrade)
         self.fix.setText("  Update pen fix" if upgrade else "  Pen fix active" if enabled else "  Enable pen fix")
 

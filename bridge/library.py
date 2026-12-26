@@ -1,6 +1,5 @@
 """Local snapshots of Paint settings and materials. No Wine registry or account folders."""
 from datetime import datetime
-import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -11,8 +10,11 @@ def user_data(profile):
     # Wine can use a different user name from the current Linux session.
     matches = [p for p in users.glob("*/AppData/Roaming/CELSYSUserData")
                if p.is_dir() and p.resolve().is_relative_to(users.resolve())]
-    if len(matches) != 1:
+    if not matches:
         raise RuntimeError("Open Paint once and close it to initialize your material library.")
+    if len(matches) > 1:
+        names = ", ".join(sorted(p.relative_to(users).parts[0] for p in matches))
+        raise RuntimeError(f"Found libraries of several Wine users ({names}). Move all but one out of {users}.")
     return matches[0]
 
 

@@ -14,12 +14,13 @@ def main():
     parser.add_argument("argument", nargs="?")
     parser.add_argument("--version", choices=rt.RELEASES, help="Wine installation to use")
     parser.add_argument("--replace-handler", action="store_true")
+    parser.add_argument("--dialog", action="store_true", help="show errors in a window, for desktop entries")
     args = parser.parse_args()
     version = args.version or rt.selected()
     profile = rt.Profile(version)
     if args.action in ("register", "home", "assets", "asset"):
         try:
-            from PyQt6 import QtWidgets
+            from PyQt6 import QtWidgets  # noqa: F401
         except ImportError as e:
             raise RuntimeError("Install PyQt6 and PyQt6-WebEngine for this Python interpreter.") from e
     if args.action == "_watch":
@@ -60,11 +61,24 @@ def main():
         return run(profile, args.action, args.argument)
 
 
+def show_error(text):
+    """Desktop entries have no terminal. Without this a failed launch looks like nothing happened."""
+    try:
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+    except ImportError:
+        return
+    app = QApplication.instance() or QApplication(["csp-bridge"])
+    app.setDesktopFileName("csp-bridge")
+    QMessageBox.warning(None, "CSP Bridge", text)
+
+
 def entry():
     try:
         return main()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         print(f"CSP Bridge: {e}", file=sys.stderr)
+        if "--dialog" in sys.argv[1:]:
+            show_error(str(e))
         return 1
 
 
