@@ -1,0 +1,105 @@
+# CSP Bridge
+
+A Linux desktop launcher for the Windows editions of Clip Studio Paint and Clip Studio. CSP Bridge runs them under Wine and opens the official [Clip Studio Assets](https://assets.clip-studio.com/en-us/) catalog in its own tab. It is an independent project. CELSYS software, accounts, licenses and materials are not bundled.
+
+**Tested here** on x86-64 CachyOS with KDE Plasma, Wine 11.23 and [Clip Studio Paint PRO 2.0.6](https://www.clipstudio.net/en/dl/v20/). A clean installation reached an unactivated drawing canvas. The Brushes and 3D models pages loaded. A sample material link reached the companion app's sign-in window. Live Kamvas 16 (2021) tests confirmed brush pressure and alignment in Paint. The local driver also handles missing clicks on menus and tool buttons. Signed-in downloads and using downloaded 3D content still need verification. The other release profiles are experimental.
+
+## Use on another computer
+
+1. Install Python 3.11 or later, Wine with 32-bit Windows app support, xdg-utils, PyQt6 and PyQt6-WebEngine. Use your distribution's packages when available. On CachyOS or Arch, the packages are `python`, `wine`, `xdg-utils`, `python-pyqt6` and `python-pyqt6-webengine`. Without WebEngine you can still use the external browser. KDE pen mapping needs a Plasma Wayland session and `gdbus`.
+2. Copy **csp-bridge.pyz** and run `python3 csp-bridge.pyz register` as your regular user. Alternatively, unpack the source archive, open a terminal in its folder and run `./install`. Both install a user-local copy. You can also run `python3 csp-bridge.pyz` without registering and select **Installation → Install desktop shortcuts** later.
+3. Open **CSP Bridge** in the application menu. Select the release covered by your license. Click **Install Paint** or **Installation → Choose installer** for your own trusted CELSYS installer. The default 2.0 profile uses `CSP_206w_setup.exe`. Allow at least 4 GiB per installation and an internet connection for missing Wine Gecko components. Use the default directory if an installer asks.
+4. Choose **Launch Paint**. To test 2.0.6 before activation, click **PRO** under **Try Clip Studio Paint** and dismiss the OS warning. Saving may be disabled. You control any login, activation or device switch. If CELSYS asks to switch devices, review its [activation guidance](https://support.clip-studio.com/en-us/faq/articles/20190102) before proceeding.
+
+If PyQt6 packages are unavailable, create a Python virtual environment with `python3 -m venv .venv`, activate it with `. .venv/bin/activate`, then use `python3 -m pip install -r requirements.txt` and `./install`. Keep that environment in place because the shortcuts use its Python interpreter.
+
+## Download a brush or model
+
+1. Click **Open Clip Studio** and sign in to the companion app. In CSP Bridge choose **Clip Studio Assets** or a Home card. Sign in with the same CELSYS account. The embedded session is temporary and is separate from the companion app.
+2. Select **Brushes**, **3D models** or **Poses**. For a first test, filter by **Free** and choose a material compatible with your Paint version. Check the price and terms before selecting **Download**. CELSYS handles purchases and entitlement checks. A site action may already have taken place by the time Bridge asks to open the app.
+3. Confirm the material ID and release in Bridge. Clip Studio handles the transfer and registers the material. Watch its transfer indicator. The **My downloads** view shows your online history.
+4. In Paint open **Window → Material** and select **Download**. Drag a brush into the **Sub Tool** palette or a [3D object](https://support.clip-studio.com/en-us/faq/articles/20210074) onto the canvas. See the [CELSYS Assets guide](https://assets.clip-studio.com/en-us/help).
+
+Wine may leave the companion app's original store panel blank or missing. Bridge provides the catalog separately and hands the official material download link to the companion in the selected Wine installation. It does not patch CELSYS binaries or directly edit material databases.
+
+If sign-in or a page fails, choose **Open in browser**. Use **Browser link** to explicitly replace a custom handler, then allow your browser to open CSP Bridge. The handler accepts only `clipstudio://assets.clip-studio.com/materialdownload/…` links and asks for confirmation. Other Clip Studio protocols and standalone files are outside this handler. Login links can contain private codes, so avoid sharing them.
+
+## Pressure and position
+
+Connect the display and USB data cables before starting Paint. Open **Drawing tablet**, refresh the device list and test light and firm strokes. The readout tests Linux input. A mouse click reports no pressure. On KDE Wayland, select the pen and the screen under its tip, then choose **Apply**. The confirmation shows the prior assignment. This is a desktop-wide setting, and you can reselect the old assignment to undo it.
+
+If the pad works and Paint is offset, check **File → Preferences → Tablet → Wintab**. Try **Use mouse mode in tablet driver settings** if available. Use a brush with pen pressure enabled for size. For mirrored displays with different scales, check the output assignments and try matching the display scales. Restart Paint after changing the display layout. Bridge does not automatically change display scaling or install drivers.
+
+When KDE mirrors a display, it can expose only the source to applications. Select that source for the pen, even when its connector belongs to the main monitor. The tablet tab shows the source and warns about overlapping screens with mismatched scales.
+
+### Optional Wine 11.23 pen fix
+
+On this CachyOS installation the unmodified driver lost the stylus as soon as the pen came into proximity. This matches [Wine bug 60550](https://list.winehq.org/hyperkitty/list/wine-bugs%40list.winehq.org/message/TIXMDCFCPW2GRKHAMMT7A7HJXP4MBYWO/). The local fix keeps the X11 Wintab event selection when Wine queries the mouse button mapping.
+
+Revision 3 also handles a second failure. On KDE Wayland, the main window could still have all three legacy XInput subscriptions while Wine received no pressure. For Xwayland styluses, Bridge now uses the pen’s XInput2 motion and button data to create Wintab packets while the Paint window is in the foreground. This avoids querying the device on each button change. Other devices keep their existing Wine input path. Diagnostics are optional and independent of the fix.
+
+Revision 4 maps the Xwayland pen tip to the first Wintab button. It also distinguishes Wintab tip events from ordinary left clicks in the local diagnostic log. During a test, check the File menu, switch tools and vary pressure on a stroke.
+
+Revision 5 handles intermittent loss of ordinary pointer clicks even when pressure continues to work. Within Paint, it pairs XInput2 tip events with ordinary button events by direction and timestamp. At the end of the input batch it supplies any missing press or release. A matching late click is ignored. The fallback runs in the private Wine driver and works with diagnostics off.
+
+Revision 6 pairs a release with a press that began in Paint even if focus changed and pen motion invalidated the coordinates. In that case the release carries no movement. Returning to the canvas requires fresh pen coordinates.
+
+To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 python3 csp-bridge.pyz paint`.
+
+On a matching x86-64 Arch layout with Wine 11.23, choose **Drawing tablet → Enable pen fix** or run `python3 csp-bridge.pyz pen-fix`. This compiles the X11 driver from the SHA-256 checked [Wine 11.23 source](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz). The build uses GCC, make, bison, flex, tar, binutils and X11, Xi with XInput2 headers, XRandR, OpenGL and Vulkan development libraries. Allow at least 1 GiB of temporary disk space. The build steps are in `bridge/wintab.py`. No compiled Wine components are distributed with Bridge.
+
+Close Paint and reopen it using **Launch Paint** once Home shows **Pen fix active**. The private Wine loader is used for direct Paint launches. Starting Paint inside the companion can use system Wine. If the installed Wine components change, Bridge falls back to system Wine. Test a new Wine version before trying another workaround. To bypass the fix once, run `CSP_BRIDGE_SYSTEM_WINE=1 python3 csp-bridge.pyz paint`.
+
+## Diagnosing a freeze or loss of pressure
+
+**Installation → Start diagnostics** starts a local observer for the selected profile, including an already running Paint window. Use **Open log** to view the timestamped entries. **Stop diagnostics** stops monitoring and leaves existing files available. New installations start with logging off. The choice persists for that profile. Equivalent terminal commands are `python3 csp-bridge.pyz diagnostics on`, `diagnostics off` and `diagnostics` for the status and path.
+
+The observer needs Wine with winegcc, a C compiler and X11, Xi and XDamage development libraries. It runs separately from Paint, samples the window about every two seconds and records changes, pen activity and a periodic status line. It can miss brief stalls. Only pressure and event counts are kept. No stroke positions, screenshots, document names, sign-in links or raw Wine debug output are logged. Nothing is uploaded. Logs rotate at 512 KiB with two backups.
+
+When a problem occurs, note its approximate time. Try a short stroke on a blank area with a pressure-sensitive brush, then check whether the mouse can open a menu. Avoid closing an unsaved drawing. To interpret the log, compare several consecutive samples.
+
+| Field | What it means |
+| --- | --- |
+| `reply_ms` | Paint's message response time. −1 means no main window. −2 means a failed check or no response within the 700 ms limit. |
+| `enabled`, `focused`, `focus_changes` | A disabled main window may be waiting for a dialog. Pen input is sampled while Paint is in front. |
+| `pen_id`, `subscriptions` | Stylus ID and legacy XInput event count on the main window. A count of 0 is normal with XInput2 in revision 3 and later. −1 means unavailable. |
+| `motion`, `pressure_samples`, `peak` | Linux stylus movements, nonzero pressure reports and highest reported value in the sample. Hover alone may show zero pressure. |
+| `redraw` | Whether the foreground window updated during the sample. −1 means unavailable. This does not inspect canvas pixels. |
+| `wine_motion`, `wine_pressure`, `tip_down`, `tip_up`, `wintab_reads`, `wintab_attach` | Private driver activity per interval. Reads show packets handed to Wine's Wintab layer. Brush settings and Paint's use of the packets still need a separate check. |
+| `pointer_down`, `pointer_up` | Ordinary primary button events handled by Paint’s Wine driver, including mouse clicks and clicks generated by the tablet. Available from revision 4. |
+| `recovered_down`, `recovered_up` | Clicks supplied by the pen fallback in revision 5. A rise during a drop in ordinary pointer events means the fallback ran. |
+| `other_window_pressure` | Pressure on another foreground window on Paint’s UI thread, such as a menu. Revision 6 reports `other_window_input` when these samples account for the interval’s pressure and Wintab received none. |
+| `VmRSS`, `Threads` | Paint's resident memory in KiB and number of threads. |
+
+Repeated `pressure_missing_in_wine` entries mean Linux reports pressure while Wine reports none. The XInput2 path pauses Wintab delivery while a separate menu or dialog has focus, so test on the canvas. Compare several intervals because the observer and the driver can count a sample on different sides of an interval boundary. A `window_timeout` indicates that Paint did not answer a check within 700 ms. This can occur during startup as well as during a stall.
+
+The additional Wine counters require the revised private Wine 11.23 driver. Select **Drawing tablet → Update pen fix** if offered, then start Paint again from Bridge with diagnostics enabled. A live session using the previous driver can still log input and response times. A small, temporary file holds up to eleven integer counters for the running driver. On stopping diagnostics, the observer removes that file. Restart Paint to resume those driver counters after stopping.
+
+## Local files, backups and repair
+
+| Default path | Contents |
+| --- | --- |
+| `~/.local/share/csp-bridge/csp-bridge.pyz` | Installed launcher |
+| `~/.local/share/csp-2.0/prefix` | Existing or new 2.0 Wine installation |
+| `~/.local/share/csp-bridge/prefixes/<profile>` | Other Wine installations |
+| `~/.local/share/csp-bridge/runners/` | Machine-specific Wine loader and pen driver. Rebuild on another PC. |
+| `~/.local/share/csp-bridge/backups/<profile>` | Local library snapshots |
+| `~/.config/csp-bridge/` | Selected release, previous desktop handlers and locks |
+| `~/.cache/csp-bridge/` | Downloaded installers, Wine source and compiled observer |
+| `~/.local/state/csp-bridge/<profile>/paint.log` | Local diagnostics when enabled |
+| `~/.local/share/applications/csp-bridge*.desktop` | Menu, draw and Assets actions |
+
+Bridge respects XDG directory overrides except for the original 2.0 prefix. Switching to an installed profile also selects it for browser links and drawing files. Each profile has separate user data. The launcher applies Wine compatibility settings to Paint and Clip Studio in their own prefix. The 2.0.6 automatic installer and both Gecko 2.47.4 packages are SHA-256 checked. Other releases use version-specific HTTPS downloads without a pinned digest. A locally chosen installer is trusted by the user.
+
+Close Paint and Clip Studio before maintenance. **Installation → Back up now** copies the default `drive_c/users/<user>/AppData/Roaming/CELSYSUserData` tree, skipping symbolic links. Backups can contain private files and recovery copies. Save artwork and external material folders separately. **Restore backup** takes another snapshot first. To migrate your own library, copy the dated snapshot to the same backup profile on the other computer, open and close Paint once, then restore it. Do not distribute account data, prefixes or downloaded content with the launcher.
+
+**Repair** re-registers Wine HTML components and reapplies per-application Windows 8.1 compatibility. It does not reinstall missing Paint binaries or manage licenses. Desktop registration preserves custom default handlers unless you explicitly replace the Assets handler. To undo file associations, select your old apps in desktop settings. Where an old default was replaced, its desktop ID is saved under `previous-handler` or `previous-clip-handler` in the Bridge config folder.
+
+## Development
+
+- `bridge/diagnostics.py` and `bridge/probe.c` provide local monitoring. `bridge/wintab.py` and `bridge/wintab_stats.h` build the private X11 driver.
+- `bridge/runtime.py` handles downloads, Wine setup, application startup and link validation.
+- `bridge/store.py` implements navigation, sign-in pages and material callbacks. `bridge/desktop.py` registers desktop handlers.
+- `bridge/tablet.py`, `bridge/library.py`, `bridge/ui.py` and `bridge/design.py` implement pen diagnostics, snapshots and the interface.
+
+Run `python3 -m bridge` from the source directory. Use `python3 build.py` for the portable launcher or `python3 build.py --source` to also package the source. Run `python3 -m unittest discover -s tests -v` for offline tests. On a graphical session, prefix that command with `BRIDGE_WEB_TEST=1` for an extra live catalog test. It loads a public detail page and captures a synthetic callback without starting Wine or requesting a material.

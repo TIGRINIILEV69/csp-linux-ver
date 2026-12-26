@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 280" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="sky" x2="0.08" y2="1"><stop stop-color="#acaadc"/><stop offset=".5" stop-color="#ffc0a3"/><stop offset="1" stop-color="#ff965f"/></linearGradient>
+  <linearGradient id="mist"><stop stop-color="#f8eadd"/><stop offset=".35" stop-color="#f8eadd" stop-opacity=".96"/><stop offset=".69" stop-color="#f8eadd" stop-opacity="0"/></linearGradient>
+  <path id="pine" d="M0 0l-6 28 3-2-8 22 5-2-10 24 6-1-12 25 19-3 3 19 3-19 19 3-12-25 6 1-10-24 5 2-8-22 3 2Z"/>
+  <path id="bird" d="M0 1q8-2 12 4Q17-3 28-4Q18 0 13 9Z"/>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h860v280H0z"/>
+ <circle cx="664" cy="101" r="65" fill="#fff3c8"/>
+ <g fill="#fff2db" opacity=".8"><path d="M456 86l97-8 11-6 38 3 14 5 53 5-135 4zM671 61l43-3 27-9 13 1 7 3 99-5v7L747 62zM408 118l53-5 35 1 62 3-95 4z"/></g>
+ <path fill="#aa82a2" d="M250 145l111-45 100 32 58-19 31 16 24-5 76 41 59-33 41 5 69-49 41-15v207H250z"/>
+ <path fill="#766b9a" d="M219 194l157-61 57 13 46-9 60 17 70 20 61 5 30-19 51-19 40-30 20 2 49-18v185H219z"/>
+ <path fill="#4a507c" d="M289 153l106 15 100 8 42 13 103 20 82-33 55-13 47-28 36-8v153H289z"/>
+ <path fill="#ffbf8f" d="M430 201l315 1-78 7 63 8-89 3 107 11-138 16-13 33H415z"/>
+ <path fill="#ffebba" d="M547 207l103-3-31 6 38 2-73 6 48 3-54 2-35-6 45-6z"/>
+ <path fill="#333951" d="M378 183l160 18 64 25-128 22 30 32H358zM606 280l44-45 58-12 54-45 98-30v132z"/>
+ <g fill="#303351"><use href="#pine" transform="translate(802 105) scale(.93)"/><use href="#pine" transform="translate(832 86) scale(1.3)"/><use href="#pine" transform="translate(764 149) scale(.62)"/><use href="#pine" transform="translate(522 157) scale(.56)"/><use href="#pine" transform="translate(555 185) scale(.38)"/></g>
+ <g fill="#202539"><path d="M346 203l115 13 95 35 130 29H346zM531 280l135-31 60-10 64-29 70-12v82z"/>
+ <use href="#pine" transform="translate(455 100) scale(1.6)"/><use href="#pine" transform="translate(496 134) scale(1.25)"/><use href="#pine" transform="translate(568 196) scale(.73)"/>
+ <use href="#pine" transform="translate(713 163) scale(1.02)"/><use href="#pine" transform="translate(747 158) scale(1.1)"/><use href="#pine" transform="translate(788 86) scale(1.52)"/><use href="#pine" transform="translate(851 36) scale(2.28)"/>
+ <use href="#bird" transform="translate(567 56) rotate(6) scale(.78)"/><use href="#bird" transform="translate(597 40) rotate(-5) scale(.52)"/><use href="#bird" transform="translate(623 62) scale(.42)"/></g>
+ <path fill="url(#mist)" d="M0 0h860v280H0z"/>
+</svg>

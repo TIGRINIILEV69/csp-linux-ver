@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Restore KDE shortcuts for the installed copy without reinstalling Paint.
+set -euo pipefail
+dir="$HOME/.local/share/csp-2.0"
+apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+base="$dir/prefix/drive_c/Program Files/CELSYS/CLIP STUDIO 1.5"
+mime=application/x-wine-extension-clip
+
+for file in "$base/CLIP STUDIO PAINT/CLIPStudioPaint.exe" "$base/CLIP STUDIO/CLIPStudio.exe" \
+            "$dir/CLIPStudioPaint.png" "$dir/CLIPStudio.png"; do
+    if [[ ! -f "$file" ]]; then
+        echo "Missing $file" >&2
+        exit 1
+    fi
+done
+mkdir -p "$apps"
+install -m 755 "$(dirname "$0")/launch-csp" "$dir/launch-csp"
+cat > "$apps/csp-paint-2.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=CLIP STUDIO PAINT 2.0
+Comment=Draw and paint with Clip Studio Paint 2.0.6
+Exec="$dir/launch-csp" paint %f
+Icon=$dir/CLIPStudioPaint.png
+Terminal=false
+StartupWMClass=clipstudiopaint.exe
+Categories=Graphics;2DGraphics;RasterGraphics;
+Keywords=CSP;Drawing;Illustration;
+MimeType=$mime;
+ENTRY
+cat > "$apps/csp-studio-2.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=CLIP STUDIO 2.0
+Comment=Manage Clip Studio materials and account
+Exec="$dir/launch-csp" studio
+Icon=$dir/CLIPStudio.png
+Terminal=false
+StartupWMClass=clipstudio.exe
+Categories=Graphics;2DGraphics;
+Keywords=CELSYS;Materials;
+ENTRY
+
+desktop-file-validate "$apps/csp-paint-2.desktop" "$apps/csp-studio-2.desktop"
+update-desktop-database "$apps"
+# This desktop already has a .clip type from Wine. Preserve other viewer choices.
+case "$(xdg-mime query default "$mime")" in
+    wine-extension-clip.desktop|'') xdg-mime default csp-paint-2.desktop "$mime" ;;
+esac
+kbuildsycoca6 --noincremental
