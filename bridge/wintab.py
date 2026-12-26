@@ -12,7 +12,8 @@ from . import runtime as rt
 SOURCE = "https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz"
 SHA256 = "b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f"
 SYSTEM = Path("/usr")
-REVISION = 6
+VERSION = "wine-11.23"
+REVISION = 7
 UNIX = Path("lib/wine/x86_64-unix")
 # Never combine locally copied loader components with an upgraded system ABI.
 TRACK = ("bin/wine", "bin/wineserver", UNIX / "wine", UNIX / "wine-preloader",
@@ -20,8 +21,17 @@ TRACK = ("bin/wine", "bin/wineserver", UNIX / "wine", UNIX / "wine-preloader",
          "lib/wine/x86_64-windows/winex11.drv")
 
 
+def system_wine():
+    """Whether "wine" means the distribution's copy. /bin and /usr/sbin can be links to /usr/bin."""
+    found = shutil.which("wine")
+    try:
+        return bool(found) and os.path.samefile(found, SYSTEM / "bin/wine")
+    except OSError:
+        return False
+
+
 def destination():
-    if platform.machine() != "x86_64" or shutil.which("wine") != str(SYSTEM / "bin/wine"):
+    if platform.machine() != "x86_64" or not system_wine():
         return None
     h = hashlib.sha256()
     try:
@@ -77,82 +87,98 @@ def install_driver(driver, dest):
         root.rename(dest)
 
 
-def patch_tablet(src):
-    event = src / "dlls/winex11.drv/event.c"
-    code = event.read_text()
-    flush = '    if (count) TRACE( "processed %d events\\n", count );'
-    if code.count(flush) != 1:
-        raise RuntimeError("Unexpected Wine event loop source.")
-    event.write_text(code.replace(flush, flush + '\n'
-        '    if (count) { extern void bridge_flush_click(void); bridge_flush_click(); }'))
-    mouse = src / "dlls/winex11.drv/mouse.c"
-    code = mouse.read_text()
-    close = "pXCloseDevice( display, device );"
-    hook = "    if (event->extension != xinput2_opcode) return FALSE;"
-    if code.count(close) != 2 or code.count(hook) != 1:
-        raise RuntimeError("Unexpected Wine mouse driver source.")
-    anchor = '    NtUserSendHardwareInput( hwnd, SEND_HWMSG_RAWINPUT, &input, (LPARAM)raw );\n}'
-    if code.count(anchor) != 1:
-        raise RuntimeError("Unexpected Wine mouse input source.")
-    code = code.replace(anchor, anchor + '\n' + files("bridge").joinpath("wintab_click.h").read_text())
-    for action, index in (("down", 6), ("up", 7)):
-        call = f"    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE | flags, button_{action}_data[button], time, NULL );"
-        if code.count(call) != 1:
-            raise RuntimeError("Unexpected Wine button driver source.")
-        down = "TRUE" if action == "down" else "FALSE"
-        code = code.replace(call, f"    if (!button && bridge_native_click(event->time, {down})) return TRUE;\n"
-                           f"    if (!button) bridge_count({index});\n" + call)
-    # XCloseDevice drops the client's tablet event selections as well.
-    mouse.write_text("extern void bridge_count(unsigned int);\n" + code.replace(close, "XFree( device );").replace(hook, hook + '\n'
-        '    {\n        extern BOOL bridge_pen_event(XGenericEventCookie *);\n'
-        '        if (bridge_pen_event(event)) return TRUE;\n    }'))
-    driver = src / "dlls/winex11.drv/wintab.c"
-    code = driver.read_text()
-    # Report the same zero-based tip in WTInfo as in the XI2 packets.
-    edits = [
-        ('#include <X11/extensions/XInput.h>', '#include <X11/extensions/XInput.h>\n' +
-         files("bridge").joinpath("wintab_stats.h").read_text() +
-         files("bridge").joinpath("wintab_device.h").read_text()),
-        ('cursor.NPBUTTON = 1;', 'cursor.NPBUTTON = bridge_is_pen(target) ? 0 : 1;'),
-        ('cursor.BUTTONMAP[i] = map[i];',
-         'cursor.BUTTONMAP[i] = bridge_is_pen(target) ? i : map[i];'),
-        ('    state = pXQueryDeviceState(data->display,device);',
-         '    if (!device) return;\n    state = pXQueryDeviceState(data->display,device);\n'
-         '    XFree(device);\n    if (!state) return;'),
-        ('            pXSelectExtensionEvent(data->display, win, event_list, event_number);\n        }',
-         '            if (!bridge_select_pen(data->display, target, owner, cur_loop))\n'
-         '                pXSelectExtensionEvent(data->display, win, event_list, event_number);\n        }\n'
-         '        XFree(the_device);'),
-        ('static BOOL tablet_attach_queue( HWND owner )',
-         '#include <X11/extensions/XInput2.h>\n' +
-         files("bridge").joinpath("wintab_pointer.h").read_text() +
-         files("bridge").joinpath("wintab_xi2.h").read_text() + '\nstatic BOOL tablet_attach_queue( HWND owner )'),
-        ('static BOOL button_event( HWND hwnd, XEvent *event )',
-         'static BOOL tablet_button( HWND hwnd, XEvent *event, BOOL query_state )'),
-        ('static BOOL key_event( HWND hwnd, XEvent *event )',
-         'static BOOL button_event( HWND hwnd, XEvent *event )\n'
-         '{\n    return tablet_button(hwnd, event, TRUE);\n}\n\nstatic BOOL key_event( HWND hwnd, XEvent *event )'),
-        ('    case NtUserWintabAttach:', '    case NtUserWintabAttach:\n'
-         '        pthread_once(&bridge_once, bridge_prepare);\n        bridge_count(5);'),
-        ('    case NtUserWintabPacket:', '    case NtUserWintabPacket:\n        bridge_count(4);'),
-        ('    gMsgPacket.pkNormalPressure = motion->axis_data[2];',
-         '    gMsgPacket.pkNormalPressure = motion->axis_data[2];\n    bridge_count(0);\n'
-         '    if (gMsgPacket.pkNormalPressure) bridge_count(1);'),
-        ('    set_button_state(curnum, button->deviceid);',
-         '    if (button->button == 1) bridge_count(event->type == button_press_type ? 2 : 3);\n'
-         '    if (query_state) set_button_state(curnum, button->deviceid);'),
-    ]
-    for before, after in edits:
-        if code.count(before) != 1:
-            raise RuntimeError("Unexpected Wine tablet driver source.")
+def edit(path, *changes):
+    """Replace exact snippets. Each must occur as often as expected, once by default."""
+    code = path.read_text()
+    for before, after, *count in changes:
+        if code.count(before) != (count[0] if count else 1):
+            raise RuntimeError(f"Unexpected Wine source in {path.name} near “{before.strip().splitlines()[0]}”.")
         code = code.replace(before, after)
-    driver.write_text(code)
+    path.write_text(code)
+
+
+def patch_tablet(src):
+    """Add the C files next to this module to winex11.drv and call them."""
+    driver = src / "dlls/winex11.drv"
+    for file in files("bridge").iterdir():
+        if file.name.startswith("wintab_") and file.name.endswith(".h"):
+            (driver / file.name).write_text(file.read_text())
+    shared = ('#include "x11drv.h"', '#include "x11drv.h"\n#include "wintab_shared.h"')
+
+    flush = '    if (count) TRACE( "processed %d events\\n", count );'
+    edit(driver / "event.c", shared, (flush, flush + "\n    if (count) bridge_batch_end();"))
+
+    sent = "    NtUserSendHardwareInput( hwnd, SEND_HWMSG_RAWINPUT, &input, (LPARAM)raw );\n}"
+    opcode = "    if (event->extension != xinput2_opcode) return FALSE;"
+    moving = "    if (!XQueryPointer( display, root_window, &root, &child, &rootX, &rootY, &x, &y, &xstate )) break;"
+    moved = ("    pt = map_event_coords( hwnd, event->window, event->root, root, pt );\n"
+             "    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE, 0, time, NULL );")
+    clicks = []
+    for action, down, counter in (("down", "TRUE", "COUNT_POINTER_DOWN"), ("up", "FALSE", "COUNT_POINTER_UP")):
+        call = (f"    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE | flags, "
+                f"button_{action}_data[button], time, NULL );")
+        clicks.append((call, f"    if (bridge_native_click( hwnd, event->button, {down}, event->time )) return TRUE;\n"
+                             f"    if (!button) bridge_count( {counter} );\n{call}"))
+    edit(driver / "mouse.c", shared,
+         (sent, sent + '\n\n#include "wintab_click.h"'),
+         (opcode, opcode + "\n    if (bridge_xi2_event( event )) return TRUE;"),
+         (moved, "    bridge_pointer_moved( root );\n" + moved, 2),
+         # Without this a lost release keeps an interactive move running forever.
+         (moving, moving + "\n        xstate &= ~(bridge_lost_buttons() << 8);"),
+         # XCloseDevice drops the client's tablet event selections as well (Wine bug 60550).
+         ("pXCloseDevice( display, device );", "XFree( device );", 2),
+         *clicks)
+
+    xinput = "#include <X11/extensions/XInput.h>"
+    attach = "static BOOL tablet_attach_queue( HWND owner )"
+    button = "static BOOL button_event( HWND hwnd, XEvent *event )"
+    key = "static BOOL key_event( HWND hwnd, XEvent *event )"
+    pressure = "    gMsgPacket.pkNormalPressure = motion->axis_data[2];"
+    edit(driver / "wintab.c",
+         (xinput, xinput + '\n#include "wintab_shared.h"\n#include "wintab_stats.h"\n#include "wintab_device.h"'),
+         # Report the same zero-based tip in WTInfo as in the XI2 packets.
+         ("cursor.NPBUTTON = 1;", "cursor.NPBUTTON = bridge_is_pen(target) ? 0 : 1;"),
+         ("cursor.BUTTONMAP[i] = map[i];", "cursor.BUTTONMAP[i] = bridge_is_pen(target) ? i : map[i];"),
+         ("    state = pXQueryDeviceState(data->display,device);",
+          "    if (!device) return;\n    state = pXQueryDeviceState(data->display,device);\n"
+          "    XFree(device);\n    if (!state) return;"),
+         ("            pXSelectExtensionEvent(data->display, win, event_list, event_number);\n        }",
+          "            if (!bridge_select_pen(data->display, target, owner, cur_loop))\n"
+          "                pXSelectExtensionEvent(data->display, win, event_list, event_number);\n        }\n"
+          "        XFree(the_device);"),
+         # The XI2 path knows the button state. The original path asks the X server.
+         (button, "static BOOL tablet_button( HWND hwnd, XEvent *event, BOOL query_state )"),
+         (key, f"{button}\n{{\n    return tablet_button(hwnd, event, TRUE);\n}}\n\n{key}"),
+         (attach, f'#include "wintab_xi2.h"\n\n{attach}'),
+         ("    case NtUserWintabAttach:", "    case NtUserWintabAttach:\n"
+          "        pthread_once(&bridge_once, bridge_prepare);\n        bridge_count(COUNT_ATTACH);"),
+         ("    case NtUserWintabPacket:", "    case NtUserWintabPacket:\n        bridge_count(COUNT_READ);"),
+         (pressure, pressure + "\n    bridge_count(COUNT_MOTION);\n"
+          "    if (gMsgPacket.pkNormalPressure) bridge_count(COUNT_PRESSURE);"),
+         ("    set_button_state(curnum, button->deviceid);",
+          "    if (button->button == 1)\n"
+          "        bridge_count(event->type == button_press_type ? COUNT_TIP_DOWN : COUNT_TIP_UP);\n"
+          "    if (query_state) set_button_state(curnum, button->deviceid);"))
+
+
+def unavailable():
+    """Why the installed Wine cannot use this driver, or an empty string."""
+    try:
+        version = rt.command(["wine", "--version"], timeout=8)
+    except (OSError, RuntimeError):
+        return "Install Wine 11.23 first."
+    if version == VERSION:
+        return "" if destination() else "It needs the x86-64 Arch Linux layout with Wine in /usr."
+    if version.startswith(VERSION):
+        # Wine Staging patches winex11.drv, wintab32 and win32u together.
+        return f"It needs the regular Wine 11.23 package. Found {version}."
+    return f"It is for Wine 11.23. Found {version}."
 
 
 def build(report=print):
-    dest = destination()
-    if not dest or rt.command(["wine", "--version"]) != "wine-11.23":
-        raise RuntimeError("This fix is for Wine 11.23 with the x86-64 Arch Linux layout.")
+    reason, dest = unavailable(), destination()
+    if reason:
+        raise RuntimeError("The pen fix is unavailable. " + reason)
     if (dest / UNIX / "winex11.so").is_file():
         report("The Wine pen fix is already active.")
         return
@@ -178,7 +204,7 @@ def build(report=print):
                 raise RuntimeError(f"Wine needs the development files for {lib}.")
         report("Building the private X11 driver for Paint")
         target = "dlls/winex11.drv/winex11.so"
-        rt.command(["make", "-j4", target], cwd=work, timeout=1200)
+        rt.command(["make", f"-j{os.cpu_count() or 4}", target], cwd=work, timeout=1200)
         rt.command(["strip", "--strip-unneeded", "-o", "winex11.so", target], cwd=work)
         install_driver(work / "winex11.so", dest)
     report("Wine pen fix installed. Restart Paint to use it.")

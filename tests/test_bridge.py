@@ -2,7 +2,11 @@
 import io
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +14,8 @@ from bridge import desktop, library, runtime as rt, wintab
 
 LINK = "clipstudio://assets.clip-studio.com/materialdownload/1234567,a4a182a6d7-724b-9580-ab05-5df82bb949"
 QUERY = "?test=hello%2Btest%3D%3D&lang=en-us"
+
+REAL_POPEN = subprocess.Popen
 
 
 class Installation(unittest.TestCase):
@@ -75,6 +81,44 @@ class Installation(unittest.TestCase):
             (system / wintab.UNIX / "ntdll.so").write_bytes(b"next version")
             self.assertIsNone(wintab.runner())
 
+    def test_pen_driver_survives_a_different_path_order(self):
+        """/bin and /usr/sbin are links to /usr/bin on Arch. It is the same Wine."""
+        system = rt.HOME / "usr"
+        for path in wintab.TRACK:
+            target = system / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"system")
+            target.chmod(0o755)
+        (rt.HOME / "bin").symlink_to(system / "bin")
+        other = rt.HOME / "other"
+        other.mkdir()
+        shutil.copy2(system / "bin/wine", other)
+        with patch.object(wintab, "SYSTEM", system), patch.object(wintab.platform, "machine", return_value="x86_64"):
+            for folder, same in ((system / "bin", True), (rt.HOME / "bin", True), (other, False), (rt.HOME, False)):
+                with self.subTest(folder=folder.name), patch.dict(os.environ, PATH=str(folder)):
+                    self.assertEqual(wintab.destination() is not None, same)
+
+    def test_reason_for_an_unsupported_wine(self):
+        with patch.object(rt, "command") as wine, patch.object(wintab, "destination", return_value=Path("/x")):
+            for version, reason in (("wine-11.23", ""), ("wine-11.23 (Staging)", "regular Wine 11.23 package"),
+                                    ("wine-12.0", "Found wine-12.0")):
+                wine.return_value = version
+                self.assertIn(reason, wintab.unavailable())
+                self.assertEqual(bool(reason), bool(wintab.unavailable()))
+            wine.side_effect = FileNotFoundError
+            self.assertIn("Install", wintab.unavailable())
+            with self.assertRaisesRegex(RuntimeError, "unavailable"):
+                wintab.build(lambda msg: None)
+
+    def test_patch_names_the_place_that_changed(self):
+        source = rt.HOME / "mouse.c"
+        source.write_text("one two two")
+        with self.assertRaisesRegex(RuntimeError, "mouse.c near “two”"):
+            wintab.edit(source, ("one", "1"), ("two", "2"))
+        self.assertEqual(source.read_text(), "one two two")
+        wintab.edit(source, ("one", "1"), ("two", "2", 2))
+        self.assertEqual(source.read_text(), "1 2 2")
+
     def test_reject_unsafe_or_irrelevant_links(self):
         for bad in (LINK + "\n", LINK + "?q=%22", LINK + "?q=%00", LINK + "?q=%0a",
                     LINK + "?x=%xy", LINK + " -url", LINK + "?x=$(id)", LINK + "?x=" + "a"*4100,
@@ -108,6 +152,24 @@ class Installation(unittest.TestCase):
             self.p.setup(repair=True)
         self.launch.assert_not_called()
 
+    def test_starting_paint_blocks_maintenance(self):
+        """Wine renames its process late. Until then only the arguments name Paint."""
+        loader = rt.HOME / "wine"
+        shutil.copy2(shutil.which("sh"), loader)
+        self.p.paint.write_text("sleep 20 & wait")
+        self.p.running = rt.Profile.running.__get__(self.p)
+        for prefix, expected in ((self.p.prefix, True), (rt.HOME / "elsewhere", False)):
+            child = REAL_POPEN([str(loader), str(self.p.paint)], env={"WINEPREFIX": str(prefix), "PATH": os.environ["PATH"]},
+                               start_new_session=True)
+            try:
+                time.sleep(0.1)
+                self.assertEqual(Path(f"/proc/{child.pid}/comm").read_text().strip(), "wine")
+                self.assertEqual(self.p.running(), expected)
+            finally:
+                os.killpg(child.pid, 9)
+                child.wait()
+        self.assertFalse(self.p.running())
+
     def test_interrupted_install_with_executables(self):
         self.p.marker.write_text("installing")
         (self.p.prefix / "system.reg").touch()
@@ -140,6 +202,14 @@ class Installation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 library.restore(self.p, name)
 
+    def test_library_of_several_wine_users(self):
+        with self.assertRaisesRegex(RuntimeError, "Open Paint once"):
+            library.user_data(self.p)
+        for user in ("mia", "noah"):
+            (self.p.drive / "users" / user / "AppData/Roaming/CELSYSUserData").mkdir(parents=True)
+        with self.assertRaisesRegex(RuntimeError, "mia, noah"):
+            library.user_data(self.p)
+
     def test_failed_download_preserves_previous_cache(self):
         old = rt.CACHE / "old.exe"
         old.parent.mkdir()
@@ -166,3 +236,40 @@ class Installation(unittest.TestCase):
             change.assert_called_once_with(desktop.SCHEME, desktop.HANDLER)
             self.assertEqual((rt.CONFIG / "previous-handler").read_text(), "custom.desktop")
             self.assertIn("asset %u", (data / "applications" / desktop.HANDLER).read_text())
+            entries = list((data / "applications").glob("*.desktop"))
+            self.assertEqual(len(entries), 3)
+            for entry in entries:
+                self.assertIn(" --dialog", entry.read_text())
+                if shutil.which("desktop-file-validate"):
+                    subprocess.run(["desktop-file-validate", entry], check=True)
+
+
+class Command(unittest.TestCase):
+    def test_reason_is_the_end_of_a_long_log(self):
+        code = ("import sys\nfor i in range(20000): print('warning', i, file=sys.stderr)\n"
+                "print('fatal: disk full', file=sys.stderr); sys.exit(2)")
+        with self.assertRaisesRegex(RuntimeError, "code 2. fatal: disk full"):
+            rt.command([sys.executable, "-c", code])
+        with self.assertRaisesRegex(RuntimeError, "code 3. only output"):
+            rt.command([sys.executable, "-c", "print('only output'); raise SystemExit(3)"])
+        self.assertEqual(rt.command([sys.executable, "-c", "print(' fine ')"]), "fine")
+
+    def test_replace_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "file")
+            rt.replace_file(path, b"one", 0o755)
+            self.assertEqual((path.read_bytes(), path.stat().st_mode & 0o777), (b"one", 0o755))
+            with patch.object(rt.os, "replace", side_effect=OSError), self.assertRaises(OSError):
+                rt.replace_file(path, b"two")
+            self.assertEqual(path.read_bytes(), b"one")
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    @unittest.skipUnless(os.environ.get("BRIDGE_WINE_SOURCE"), "Set BRIDGE_WINE_SOURCE to an unpacked Wine 11.23")
+    def test_patch_applies_to_wine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = Path(tmp, "dlls/winex11.drv")
+            shutil.copytree(Path(os.environ["BRIDGE_WINE_SOURCE"], "dlls/winex11.drv"), driver)
+            wintab.patch_tablet(Path(tmp))
+            self.assertIn("bridge_batch_end", (driver / "event.c").read_text())
+            with self.assertRaisesRegex(RuntimeError, "Unexpected Wine source"):
+                wintab.patch_tablet(Path(tmp))

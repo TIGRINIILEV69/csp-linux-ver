@@ -1,4 +1,5 @@
 """Embedded official store. CELSYS handles catalog access, sign-in and installation."""
+from PyQt6 import sip
 from PyQt6.QtCore import QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QProgressBar, QWidget
@@ -135,6 +136,13 @@ class Store(QWidget):
             v.addWidget(self.notes)
             v.addLayout(row(self.category, self.options, button("Open in browser", self.external, "external"), None))
             v.addStretch()
+
+    def shut_down(self):
+        """Qt needs the page to go before its profile. Its own order is the reverse."""
+        if self.view:
+            self.view.setPage(None)
+            sip.delete(self.page)
+            self.view = None
 
     def unsupported_file(self, request):
         request.cancel()

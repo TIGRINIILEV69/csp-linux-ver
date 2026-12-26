@@ -338,6 +338,8 @@ class Window(QMainWindow):
             e.ignore()
             self.status("Wait for the current operation to finish before closing.")
         else:
+            if self.store:
+                self.store.shut_down()
             super().closeEvent(e)
 
 

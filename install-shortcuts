@@ -41,10 +41,14 @@ Categories=Graphics;2DGraphics;
 Keywords=CELSYS;Materials;
 ENTRY
 
-desktop-file-validate "$apps/csp-paint-2.desktop" "$apps/csp-studio-2.desktop"
-update-desktop-database "$apps"
+have() { command -v "$1" >/dev/null; }
+if have desktop-file-validate; then
+    desktop-file-validate "$apps/csp-paint-2.desktop" "$apps/csp-studio-2.desktop"
+fi
+if have update-desktop-database; then update-desktop-database "$apps"; fi
 # This desktop already has a .clip type from Wine. Preserve other viewer choices.
 case "$(xdg-mime query default "$mime")" in
     wine-extension-clip.desktop|'') xdg-mime default csp-paint-2.desktop "$mime" ;;
 esac
-kbuildsycoca6 --noincremental
+# Plasma only
+if have kbuildsycoca6; then kbuildsycoca6 --noincremental; fi
