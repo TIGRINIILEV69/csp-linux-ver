@@ -33,9 +33,10 @@ def build():
 
 def build_source():
     dest = ROOT / "dist" / (PACKAGE + ".tar.gz")
-    scripts = ["README.md", "SETUP.md", "build.py", "install", "requirements.txt",
+    scripts = ["README.md", "SETUP.md", "CHANGELOG.md", "docs/TESTING.md", "build.py", "install", "requirements.txt",
                "launch-csp", "install-shortcuts", ".gitignore"]
-    paths = [ROOT / f for f in scripts] + list(sources()) + sorted(ROOT.glob("tests/test_*.py"))
+    tests = [*ROOT.glob("tests/test_*.py"), *ROOT.glob("tests/rig/*.py"), *ROOT.glob("tests/rig/*.c")]
+    paths = [ROOT / f for f in scripts] + list(sources()) + sorted(tests)
     with gzip.GzipFile(str(dest), "wb", mtime=0) as stream, tarfile.open(fileobj=stream, mode="w") as archive:
         for src in paths:
             data = src.read_bytes()

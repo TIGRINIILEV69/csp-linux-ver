@@ -1,0 +1,49 @@
+# Changelog
+
+## 0.1.6
+
+Pen driver revision 7. Update with **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. Run `register` or **Installation → Install desktop shortcuts** again to get error windows for launches from the desktop.
+
+### Pen and mouse
+
+Every item was reproduced with the revision 6 driver in real Wine 11.23 and Xwayland 26.1 before it was changed. The tests are in `tests/test_rig.py`. They use a simulated pen and a test application, not Clip Studio Paint.
+
+**Cause of most problems.** When a pen that is down moves to another surface, KWin and Mutter send `proximity_out` without a release. The [tablet protocol](https://wayland.app/protocols/tablet-v2) says a release "may not be sent until the button is actually released". If that happens over a window that is not an X11 one, Xwayland never hears about it and keeps the button pressed. The X server merges all pointer devices and reports a press only if no other device holds that button, so the pen blocks the mouse. The same happens in reverse if the pointer leaves with a mouse button down.
+
+| Before | Now | Test |
+| --- | --- | --- |
+| Mouse clicks disappeared after the pen lost its release | Raw mouse clicks are delivered while the pen blocks them | `test_mouse_works_after_the_pen` |
+| Right clicks disappeared after the pen's side button | Same for the middle and right buttons | `test_lost_barrel_button` |
+| The returning pen dragged and drew while hovering | The missing release is sent to Paint | `test_hover_does_not_drag`, `test_release_consumed_without_leaving` |
+| The next pen tap was lost | A tap is recognised by its pressure | `test_first_tap_after_return` |
+| Moving a window never ended, because Wine waits for the release | Wine's wait ignores a button known to be stuck | `test_window_move_ends` |
+| The first stroke after a palette click had no pressure | The stroke goes to the canvas under the pen | `test_stroke_right_after_a_palette` |
+| The first stroke after another application had no Wintab button | The button state is followed at all times | `test_stroke_that_activates_the_application` |
+| A recovered click on a palette hit the canvas behind it | The X server names the window under the pen | `test_pen_presses_a_palette_button_over_the_canvas` |
+| Taps on another application's window on top of Paint also clicked the canvas | Same | `test_no_click_through_another_application` |
+| A second Wintab context, such as a dialog's, stopped pressure on the canvas for good | All windows with a context are tracked | `test_second_context_does_not_steal_the_pen` |
+| The eraser end used the old path, with a different button number | It works like the tip | `test_eraser_and_pen` |
+| Recovered clicks were up to one pixel off | The scaling is rounded correctly | `test_pen_click` |
+
+Also changed without a reproduced failure: recovered positions use the current screen size instead of the size at startup, and a popup that closes on the press no longer leaves the button pressed.
+
+A pen that reports no pressure at all while touching, for example because of a pressure curve in the system settings, still drags normally. Bumping the mouse while drawing does not interrupt the stroke.
+
+### Launcher
+
+- The pen fix stayed active only if `wine` was found as `/usr/bin/wine`. With `/bin` or `/usr/sbin` earlier in `PATH`, Bridge silently used system Wine.
+- Backup, restore and repair were allowed during the first half second of a Paint launch, because the process is still called `wine` then.
+- Failed commands with long logs, such as the driver build, showed an unrelated line instead of the reason.
+- Errors of launches from the application menu or a `.clip` file were invisible. They now open a window.
+- The drawing tablet page says why the pen fix is unavailable. Before, the button was just missing.
+- Libraries of several Wine users in one installation gave misleading advice to open Paint once.
+- Pens with an apostrophe in their name were not listed.
+- Closing the window destroyed the browser profile before its page, which Qt warns can crash.
+- `install-shortcuts` stopped with an error outside Plasma.
+
+### Speed and structure
+
+- The pressure pad repaints in about 1 ms instead of 18 ms after a long test, and no longer forgets old strokes.
+- The driver build uses all processors. A full build took 30 seconds on 16 threads.
+- The driver's C files are included by name, so compiler messages point to the right line. A patch that does not apply names the file and the place.
+- 54 offline tests instead of 23, and 34 tests with simulated hardware.
