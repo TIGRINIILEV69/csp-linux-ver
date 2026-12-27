@@ -1,0 +1,21 @@
+#!/bin/sh
+# The Bridge chooses the Wine runner and opens the optional drawing.
+set -eu
+base="${XDG_DATA_HOME:-$HOME/.local/share}/csp-bridge"
+paint_running() { pgrep -u "$(id -u)" -ix CLIPStudioPaint >/dev/null; }
+if paint_running || [ ! -f "$base/paint-window.exe.so" ]; then
+    exec "$base/csp-bridge" --dialog --version 2.0 paint "$@"
+fi
+"$base/csp-bridge" --dialog --version 2.0 paint "$@"
+# Let the chosen runner start the prefix before starting the window helper.
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 0.3
+    if paint_running; then
+        export WINEPREFIX="$HOME/.local/share/csp-2.0/prefix" WINEDEBUG=-all
+        xid=$(wine "$base/paint-window.exe.so") || exit 0
+        if [ -n "$xid" ] && [ -x "$base/paint-cursor" ]; then
+            exec "$base/paint-cursor" "$xid"
+        fi
+        break
+    fi
+done

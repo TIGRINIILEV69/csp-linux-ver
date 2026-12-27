@@ -28,6 +28,8 @@ If sign-in or a page fails, choose **Open in browser**. Use **Browser link** to 
 
 ## Pressure and position
 
+For Paint 2.0.6 on KDE Wayland, the [optional desktop shortcut](extras/paint-desktop/README.md) restores a movable window and shows a mouse crosshair when the canvas cursor disappears.
+
 Connect the display and USB data cables before starting Paint. Open **Drawing tablet**, refresh the device list and test light and firm strokes. The readout tests Linux input. A mouse click reports no pressure. On KDE Wayland, select the pen and the screen under its tip, then choose **Apply**. The confirmation shows the prior assignment. This is a desktop-wide setting, and you can reselect the old assignment to undo it.
 
 If the pad works and Paint is offset, check **File → Preferences → Tablet → Wintab**. Try **Use mouse mode in tablet driver settings** if available. Use a brush with pen pressure enabled for size. For mirrored displays with different scales, check the output assignments and try matching the display scales. Restart Paint after changing the display layout. Bridge does not automatically change display scaling or install drivers.
