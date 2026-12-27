@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.0
+
+CSP Bridge is now a C++ program instead of a Python archive. Run `./install` to update. It keeps installations, backups, settings, logs and the pen driver. The pen driver is still revision 8. If you skipped 0.1.7, also select **Drawing tablet → Update pen fix**.
+
+### Rewrite
+
+- The launcher, the window, the observer and the simulated pen display are C++20 with Qt 6.6 or later, built with CMake. Python and PyQt6 are no longer needed.
+- The files `driver/wintab_*.h` stay C, because they are compiled as part of Wine's own C driver. The test that runs them against a scripted X server is C for the same reason.
+- The embedded catalog is a separate module, `csp-bridge-web.so`. Commands and the observer start without loading Qt WebEngine. If the module is missing or from another version, the catalog opens in your browser.
+- The program is built for the Qt version of the computer. The portable `csp-bridge.pyz` is gone, and `register` removes an installed one.
+- `csp-bridge shortcuts` replaces the scripts `install-shortcuts` and `launch-csp`. `register` updates menu entries that still use the old script.
+- KDE's pens are read over D-Bus directly. `gdbus` is no longer needed.
+- Diagnostics need `wineg++` instead of `winegcc`. If the observer cannot start, the log now says why.
+- `status` prints `Installed yes` or `no`, and `none` without an Assets handler.
+
+### Fixed on the way
+
+- If `xdg-mime` failed to name the current link handler, `register` treated it as missing and could replace another program's handler. It now stops.
+- A tap on the pressure pad leaves a dot.
+
+### Tests
+
+The Python tests are now `tests/unit`, `tests/driver` and `tests/rig`. The rig tests have the same names in another spelling, so `test_hover_does_not_drag` is `hoverDoesNotDrag`. [docs/TESTING.md](docs/TESTING.md) has the commands and the results.
+
 ## 0.1.7
 
 Pen driver revision 8. Update with **Drawing tablet → Update pen fix**, then reopen Paint from Bridge.

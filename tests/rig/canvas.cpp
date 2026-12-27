@@ -1,0 +1,213 @@
+// A stand-in for Paint: a canvas with a Wintab context and a floating palette.
+// It prints what the application actually receives. It exits when its input ends,
+// unless RIG_KEEP is set.
+//
+//   down|up|rdown|rup WINDOW X Y        ordinary pointer messages
+//   move WINDOW X Y KEYS                KEYS is the MK_ state of WM_MOUSEMOVE
+//   packet WINDOW BUTTONS PRESSURE X Y CURSOR STATUS     Wintab packets
+//
+// Built with wineg++, and as a real Windows program for the launcher test. The
+// second kind has no C++ standard library, so this uses the C one.
+#include <windows.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <wintab.h>
+#define PACKETDATA (PK_STATUS | PK_CURSOR | PK_BUTTONS | PK_X | PK_Y | PK_NORMAL_PRESSURE)
+#define PACKETMODE 0
+#include <pktdef.h>
+
+namespace {
+
+struct Button {
+    UINT message;
+    const char *name;
+    bool left, press;
+};
+constexpr Button Buttons[] = {{WM_LBUTTONDOWN, "down", true, true},
+                              {WM_LBUTTONDBLCLK, "down", true, true},
+                              {WM_LBUTTONUP, "up", true, false},
+                              {WM_RBUTTONDOWN, "rdown", false, true},
+                              {WM_RBUTTONUP, "rup", false, false}};
+
+HCTX (WINAPI *openContext)(HWND, LPLOGCONTEXTA, BOOL);
+UINT (WINAPI *tabletInfo)(UINT, UINT, LPVOID);
+BOOL (WINAPI *getPacket)(HCTX, UINT, LPVOID);
+HWND canvas, palette, popup;
+bool dragMoves, popupOnPress;
+
+const char *nameOf(HWND window)
+{
+    return !window ? "none" : window == canvas ? "canvas" : window == palette ? "palette" : window == popup ? "popup" : "other";
+}
+
+HWND create(const char *title, int x, int y, int width, int height, HWND owner)
+{
+    return CreateWindowExA(owner ? WS_EX_TOOLWINDOW : WS_EX_APPWINDOW, "RigWindow", title, WS_POPUP | WS_SYSMENU,
+                           x, y, width, height, owner, nullptr, nullptr, nullptr);
+}
+
+void addContext(HWND window)
+{
+    LOGCONTEXTA context = {};
+    tabletInfo(WTI_DEFSYSCTX, 0, &context);
+    context.lcOptions |= CXO_MESSAGES | CXO_SYSTEM;
+    context.lcPktData = context.lcMoveMask = PACKETDATA;
+    context.lcPktMode = PACKETMODE;
+    context.lcBtnUpMask = context.lcBtnDnMask = ~0u;
+    context.lcOutOrgX = context.lcOutOrgY = 0;
+    context.lcOutExtX = GetSystemMetrics(SM_CXSCREEN);
+    context.lcOutExtY = GetSystemMetrics(SM_CYSCREEN);
+    printf("context %s %s\n", nameOf(window), openContext(window, &context, TRUE) ? "ok" : "failed");
+}
+
+/// A busy application that polls for a shortcut only. Button events stay queued.
+void pollKeys(int milliseconds)
+{
+    const DWORD start = GetTickCount();
+    MSG message;
+    while (GetTickCount() - start < DWORD(milliseconds)) {
+        PeekMessageA(&message, nullptr, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE);
+        Sleep(5);
+    }
+}
+
+bool startsWith(const char *line, const char *words)
+{
+    return !strncmp(line, words, strlen(words));
+}
+
+void run(const char *line)
+{
+    int x, y, width, height, milliseconds;
+    if (sscanf(line, "palette %d %d %d %d", &x, &y, &width, &height) == 4) {
+        palette = create("palette", x, y, width, height, canvas);
+        ShowWindow(palette, SW_SHOW);
+    } else if (startsWith(line, "close palette")) {
+        DestroyWindow(palette);
+        palette = nullptr;
+    } else if (startsWith(line, "context palette")) {
+        addContext(palette);
+    } else if (startsWith(line, "disable")) {
+        EnableWindow(canvas, FALSE);
+    } else if (startsWith(line, "drag moves")) {
+        dragMoves = true;
+    } else if (startsWith(line, "popup on press")) {
+        popupOnPress = true;
+    } else if (sscanf(line, "keys only %d", &milliseconds) == 1) {
+        pollKeys(milliseconds);
+    } else if (sscanf(line, "block %d", &milliseconds) == 1) {
+        Sleep(DWORD(milliseconds));
+    } else if (startsWith(line, "state")) {
+        printf("state left=%d right=%d foreground=%s\n", GetKeyState(VK_LBUTTON) < 0, GetKeyState(VK_RBUTTON) < 0,
+               nameOf(GetForegroundWindow()));
+    }
+    printf("done\n");
+}
+
+void click(HWND window, const Button &button, POINT p)
+{
+    printf("%s %s %d %d\n", button.name, nameOf(window), int(p.x), int(p.y));
+    if (!button.left)
+        return;
+    if (!button.press) {
+        ReleaseCapture();
+    } else if (dragMoves) {
+        // What custom title bars do. Wine hands the move to the window manager.
+        dragMoves = false;
+        ReleaseCapture();
+        SendMessageA(window, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
+        printf("move finished\n");
+    } else {
+        SetCapture(window);
+    }
+    if (button.press && popupOnPress) {
+        popupOnPress = false;
+        popup = create("popup", p.x - 20, p.y - 20, 200, 200, canvas);
+        ShowWindow(popup, SW_SHOWNOACTIVATE);
+    }
+}
+
+LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    POINT p = {short(LOWORD(lParam)), short(HIWORD(lParam))};
+    for (const Button &button : Buttons) {
+        if (message == button.message) {
+            ClientToScreen(window, &p);
+            click(window, button, p);
+            return 0;
+        }
+    }
+    switch (message) {
+    case WM_MOUSEMOVE:
+        ClientToScreen(window, &p);
+        printf("move %s %d %d %d\n", nameOf(window), int(p.x), int(p.y), int(wParam & (MK_LBUTTON | MK_RBUTTON)));
+        return 0;
+    case WM_APP: {
+        char *line = reinterpret_cast<char *>(lParam);
+        run(line);
+        free(line);
+        return 0;
+    }
+    case WT_PACKET: {
+        PACKET packet;
+        if (getPacket(reinterpret_cast<HCTX>(lParam), UINT(wParam), &packet))
+            printf("packet %s %u %u %d %d %u %u\n", nameOf(window), unsigned(packet.pkButtons), unsigned(packet.pkNormalPressure),
+                   int(packet.pkX), int(packet.pkY), unsigned(packet.pkCursor), unsigned(packet.pkStatus));
+        return 0;
+    }
+    case WM_DESTROY:
+        if (window == canvas)
+            PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(window, message, wParam, lParam);
+}
+
+/// Hands the commands to the thread that owns the windows.
+DWORD WINAPI readCommands(void *)
+{
+    char line[256];
+    while (fgets(line, sizeof(line), stdin))
+        PostMessageA(canvas, WM_APP, 0, reinterpret_cast<LPARAM>(strdup(line)));
+    if (!getenv("RIG_KEEP"))
+        ExitProcess(0);
+    return 0;
+}
+
+/// Looks up a function of a library that was loaded at run time.
+template <class Function>
+void load(HMODULE library, const char *name, Function &function)
+{
+    function = reinterpret_cast<Function>(reinterpret_cast<void *>(GetProcAddress(library, name)));
+}
+
+} // namespace
+
+int main()
+{
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    const HMODULE tablet = LoadLibraryA("wintab32");
+    load(tablet, "WTOpenA", openContext);
+    load(tablet, "WTInfoA", tabletInfo);
+    load(tablet, "WTPacket", getPacket);
+
+    WNDCLASSA type = {};
+    type.lpfnWndProc = windowProcedure;
+    type.lpszClassName = "RigWindow";
+    type.hCursor = LoadCursorA(nullptr, LPCSTR(IDC_ARROW));
+    type.hbrBackground = HBRUSH(COLOR_WINDOW + 1);
+    type.hInstance = GetModuleHandleA(nullptr);
+    RegisterClassA(&type);
+    canvas = create("canvas", 100, 100, 800, 600, nullptr);
+    ShowWindow(canvas, SW_SHOW);
+    addContext(canvas);
+    CreateThread(nullptr, 0, readCommands, nullptr, 0, nullptr);
+    printf("ready\n");
+    MSG message;
+    while (GetMessageA(&message, nullptr, 0, 0) > 0)
+        DispatchMessageA(&message);
+    return 0;
+}
