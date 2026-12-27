@@ -6,12 +6,14 @@ A Linux desktop launcher for the Windows editions of Clip Studio Paint and Clip 
 
 ## Use on another computer
 
-1. Install Python 3.11 or later, Wine with 32-bit Windows app support, xdg-utils, PyQt6 and PyQt6-WebEngine. Use your distribution's packages when available. On CachyOS or Arch, the packages are `python`, `wine`, `xdg-utils`, `python-pyqt6` and `python-pyqt6-webengine`. Without WebEngine you can still use the external browser. KDE pen mapping needs a Plasma Wayland session and `gdbus`.
-2. Copy **csp-bridge.pyz** and run `python3 csp-bridge.pyz register` as your regular user. Alternatively, unpack the source archive, open a terminal in its folder and run `./install`. Both install a user-local copy. You can also run `python3 csp-bridge.pyz` without registering and select **Installation → Install desktop shortcuts** later.
+1. Install Wine with 32-bit Windows app support, xdg-utils, CMake, a C++20 compiler and Qt 6.6 or later with its SVG module and Qt WebEngine. On CachyOS or Arch, run `sudo pacman -S --needed base-devel cmake wine xdg-utils qt6-base qt6-svg qt6-webengine`. Without WebEngine, Bridge is built without the embedded catalog and opens your external browser. KDE pen mapping needs a Plasma Wayland session.
+2. Unpack the source archive or clone the repository, open a terminal in its folder and run `./install` as your regular user. It builds Bridge and installs a user-local copy. To try it without installing, build it as described under [Development](#development), start `build/csp-bridge` and select **Installation → Install desktop shortcuts** later.
 3. Open **CSP Bridge** in the application menu. Select the release covered by your license. Click **Install Paint** or **Installation → Choose installer** for your own trusted CELSYS installer. The default 2.0 profile uses `CSP_206w_setup.exe`. Allow at least 4 GiB per installation and an internet connection for missing Wine Gecko components. Use the default directory if an installer asks.
 4. Choose **Launch Paint**. To test 2.0.6 before activation, click **PRO** under **Try Clip Studio Paint** and dismiss the OS warning. Saving may be disabled. You control any login, activation or device switch. If CELSYS asks to switch devices, review its [activation guidance](https://support.clip-studio.com/en-us/faq/articles/20190102) before proceeding.
 
-If PyQt6 packages are unavailable, create a Python virtual environment with `python3 -m venv .venv`, activate it with `. .venv/bin/activate`, then use `python3 -m pip install -r requirements.txt` and `./install`. Keep that environment in place because the shortcuts use its Python interpreter.
+The program is built for the Qt version of your computer. Run `./install` again on another computer, and after an update to the next major Qt version. Updating from 0.1.6 works the same way. It keeps your installations, backups, settings and pen driver, replaces the menu entries and removes the old `csp-bridge.pyz`.
+
+In the commands below, `csp-bridge` stands for `~/.local/share/csp-bridge/csp-bridge`. Run it with `--help` for all actions.
 
 ## Download a brush or model
 
@@ -48,17 +50,17 @@ Revision 7 fixes switching between the pen and the mouse. When a pen that touche
 
 Revision 8 fixes three rarer cases that long random tests found in revision 7. Bridge pairs two reports of each click, and it overlooked a pair if Xwayland stamped the second one a millisecond later or Wine handled them in two steps. A release that got lost afterwards was then not noticed. A mouse press made while the pen was drawing could also send a release without a press.
 
-To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 python3 csp-bridge.pyz paint`.
+To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 csp-bridge paint`.
 
-On a matching x86-64 Arch layout with the regular Wine 11.23 package, choose **Drawing tablet → Enable pen fix** or run `python3 csp-bridge.pyz pen-fix`. This compiles the X11 driver from the SHA-256 checked [Wine 11.23 source](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz). The build uses GCC, make, bison, flex, tar, binutils and X11, Xi with XInput2 headers, XRandR, OpenGL and Vulkan development libraries. Allow at least 1 GiB of temporary disk space. The build steps are in `bridge/wintab.py`. Wine Staging is not supported because it changes the same files. No compiled Wine components are distributed with Bridge.
+On a matching x86-64 Arch layout with the regular Wine 11.23 package, choose **Drawing tablet → Enable pen fix** or run `csp-bridge pen-fix`. This compiles the X11 driver from the SHA-256 checked [Wine 11.23 source](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz). The build uses GCC, make, bison, flex, tar, binutils and X11, Xi with XInput2 headers, XRandR, OpenGL and Vulkan development libraries. Allow at least 1 GiB of temporary disk space. The build steps are in `src/core/pendriver.cpp`. Wine Staging is not supported because it changes the same files. No compiled Wine components are distributed with Bridge.
 
-Close Paint and reopen it using **Launch Paint** once Home shows **Pen fix active**. The private Wine loader is used for direct Paint launches. Starting Paint inside the companion can use system Wine. If the installed Wine components change, Bridge falls back to system Wine. Test a new Wine version before trying another workaround. To bypass the fix once, run `CSP_BRIDGE_SYSTEM_WINE=1 python3 csp-bridge.pyz paint`.
+Close Paint and reopen it using **Launch Paint** once Home shows **Pen fix active**. The private Wine loader is used for direct Paint launches. Starting Paint inside the companion can use system Wine. If the installed Wine components change, Bridge falls back to system Wine. Test a new Wine version before trying another workaround. To bypass the fix once, run `CSP_BRIDGE_SYSTEM_WINE=1 csp-bridge paint`.
 
 ## Diagnosing a freeze or loss of pressure
 
-**Installation → Start diagnostics** starts a local observer for the selected profile, including an already running Paint window. Use **Open log** to view the timestamped entries. **Stop diagnostics** stops monitoring and leaves existing files available. New installations start with logging off. The choice persists for that profile. Equivalent terminal commands are `python3 csp-bridge.pyz diagnostics on`, `diagnostics off` and `diagnostics` for the status and path.
+**Installation → Start diagnostics** starts a local observer for the selected profile, including an already running Paint window. Use **Open log** to view the timestamped entries. **Stop diagnostics** stops monitoring and leaves existing files available. New installations start with logging off. The choice persists for that profile. Equivalent terminal commands are `csp-bridge diagnostics on`, `diagnostics off` and `diagnostics` for the status and path.
 
-The observer needs Wine with winegcc, a C compiler and X11, Xi and XDamage development libraries. It runs separately from Paint, samples the window about every two seconds and records changes, pen activity and a periodic status line. It can miss brief stalls. Only pressure and event counts are kept. No stroke positions, screenshots, document names, sign-in links or raw Wine debug output are logged. Nothing is uploaded. Logs rotate at 512 KiB with two backups.
+The observer needs Wine with wineg++, a C++ compiler and X11, Xi and XDamage development libraries. If something is missing, the log says `monitor_unavailable` with a reason. It runs separately from Paint, samples the window about every two seconds and records changes, pen activity and a periodic status line. It can miss brief stalls. Only pressure and event counts are kept. No stroke positions, screenshots, document names, sign-in links or raw Wine debug output are logged. Nothing is uploaded. Logs rotate at 512 KiB with two backups.
 
 When a problem occurs, note its approximate time. Try a short stroke on a blank area with a pressure-sensitive brush, then check whether the mouse can open a menu. Avoid closing an unsaved drawing. To interpret the log, compare several consecutive samples.
 
@@ -85,7 +87,7 @@ The additional Wine counters require the revised private Wine 11.23 driver. Sele
 
 | Default path | Contents |
 | --- | --- |
-| `~/.local/share/csp-bridge/csp-bridge.pyz` | Installed launcher |
+| `~/.local/share/csp-bridge/csp-bridge`, `csp-bridge-web.so` | Installed launcher and its embedded catalog |
 | `~/.local/share/csp-2.0/prefix` | Existing or new 2.0 Wine installation |
 | `~/.local/share/csp-bridge/prefixes/<profile>` | Other Wine installations |
 | `~/.local/share/csp-bridge/runners/` | Machine-specific Wine loader and pen driver. Rebuild on another PC. |
@@ -103,10 +105,19 @@ Close Paint and Clip Studio before maintenance. **Installation → Back up now**
 
 ## Development
 
-- `bridge/diagnostics.py` and `bridge/probe.c` provide local monitoring.
-- `bridge/wintab.py` patches and builds the private X11 driver. `wintab_xi2.h` follows the pen and creates Wintab packets, `wintab_click.h` pairs raw input with ordinary clicks, `wintab_stats.h` counts and `wintab_shared.h` is the interface between them.
-- `bridge/runtime.py` handles downloads, Wine setup, application startup and link validation.
-- `bridge/store.py` implements navigation, sign-in pages and material callbacks. `bridge/desktop.py` registers desktop handlers.
-- `bridge/tablet.py`, `bridge/library.py`, `bridge/ui.py` and `bridge/design.py` implement pen diagnostics, snapshots and the interface.
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+ctest --test-dir build --parallel 8
+build/csp-bridge
+```
 
-Run `python3 -m bridge` from the source directory. Use `python3 build.py` for the portable launcher or `python3 build.py --source` to also package the source. Run `python3 -m unittest discover -s tests -v` for offline tests. [docs/TESTING.md](docs/TESTING.md) describes the simulated pen display, which tests the driver in real Wine without a tablet or Clip Studio Paint. On a graphical session, prefix that command with `BRIDGE_WEB_TEST=1` for an extra live catalog test. It loads a public detail page and captures a synthetic callback without starting Wine or requesting a material.
+| Folder | Contents |
+| --- | --- |
+| `src/core` | Everything that works without a display: `runtime` for downloads, Wine setup and application startup, `library` for snapshots, `desktop` for menu entries and handlers, `diagnostics` for the observer, `pendriver` for patching and building the X11 driver, `links` for the accepted addresses |
+| `src/ui` | The window, the Assets and tablet pages, KDE's pens and displays |
+| `src/web` | The embedded catalog as a separate module, so that terminal commands and the observer do not load Qt WebEngine |
+| `driver` | Code that is compiled on the user's machine: `probe.cpp` is the observer's Wine program. The `wintab_*.h` files become part of Wine's X11 driver, which is written in C, so they are C as well. `wintab_xi2.h` follows the pen and creates Wintab packets, `wintab_click.h` pairs raw input with ordinary clicks, `wintab_stats.h` counts and `wintab_shared.h` is the interface between them |
+| `tests` | [docs/TESTING.md](docs/TESTING.md) describes them, including the simulated pen display that tests the driver in real Wine without a tablet or Clip Studio Paint |
+
+`git archive --prefix=csp-bridge/ -o csp-bridge.tar.gz HEAD` packages the source.

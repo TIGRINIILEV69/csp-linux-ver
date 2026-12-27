@@ -1,5 +1,7 @@
 #!/bin/sh
+# Builds CSP Bridge and installs it for this user. Options go to "csp-bridge register".
 set -eu
 cd "$(dirname "$0")"
-python3 build.py
-exec python3 dist/csp-bridge.pyz register "$@"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build --parallel
+exec build/csp-bridge register "$@"
