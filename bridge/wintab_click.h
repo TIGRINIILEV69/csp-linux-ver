@@ -5,9 +5,11 @@
  * the button stays held and later clicks of BOTH devices disappear. Raw XI2
  * events are not merged, so they show what really happened.
  *
- * A raw event precedes the ordinary event with the same timestamp. Let Wine
- * handle that one if it comes. Fill the gap only if the event batch ends or the
- * next transition arrives without it. */
+ * A raw event precedes its ordinary twin, and no other click comes in between.
+ * Let Wine handle the twin if it comes. Fill the gap only if the event batch ends
+ * or the next transition arrives without it. */
+#define TWIN_DELAY 10   /* ms. Usually 0, but Xwayland 26.1 sometimes stamps the twin 1 ms later */
+
 struct bridge_edge
 {
     unsigned int source;
@@ -21,6 +23,7 @@ struct bridge_edge
 static __thread struct
 {
     struct bridge_edge pending;     /* raw event waiting for its ordinary twin */
+    struct bridge_edge passed;      /* the latest one, if it was left to its twin. That can be in the next batch */
     struct bridge_edge native;      /* ordinary event that came first */
     struct bridge_edge supplied[32];/* already sent. The late twin is ignored */
     unsigned int next;
@@ -30,6 +33,7 @@ static __thread struct
         BOOL down;
         BOOL supplied;              /* the press came from here, so the release must too */
         BOOL stale;                 /* released here before the X server noticed */
+        BOOL hidden;                /* a pen held the button, so the X server reports no press */
     } held[BRIDGE_MOUSE + 1][BRIDGE_BUTTONS + 1];
     POINT pointer;                  /* root position of the latest pointer motion */
 } bridge_click;
@@ -37,6 +41,11 @@ static __thread struct
 static BOOL bridge_same(const struct bridge_edge *edge, unsigned int button, BOOL down, DWORD time)
 {
     return edge->button == button && edge->down == !!down && edge->time == time;
+}
+
+static BOOL bridge_twin(const struct bridge_edge *edge, unsigned int button, BOOL down, DWORD time)
+{
+    return edge->button == button && edge->down == !!down && time - edge->time <= TWIN_DELAY;
 }
 
 static void bridge_expect_twin(unsigned int button, BOOL down, DWORD time)
@@ -152,6 +161,7 @@ void bridge_flush_click(void)
 
     if (!edge.button) return;
     bridge_click.pending.button = 0;
+    bridge_click.passed = edge;
     held->down = held->supplied = FALSE;
     /* A missing mouse click is normal over other applications. Step in only if
      * the pen is known to block this button. */
@@ -166,7 +176,9 @@ void bridge_flush_click(void)
         if (!under) return;
         held->hwnd = hwnd = under;
         held->down = held->supplied = TRUE;
+        held->hidden = FALSE;
     }
+    bridge_click.passed.button = 0;
     if (edge.source != BRIDGE_MOUSE) bridge_count(edge.down ? COUNT_RECOVERED_DOWN : COUNT_RECOVERED_UP);
     else if (edge.down) bridge_count(COUNT_MOUSE_RECOVERED);
     bridge_supply(hwnd, edge.button, edge.down, edge.time, edge.positioned ? &pos : NULL);
@@ -185,8 +197,15 @@ void bridge_button(unsigned int source, unsigned int button, BOOL down, DWORD ti
         bridge_expect_twin(button, FALSE, time);
         return;
     }
+    if (!down && held->hidden)
+    {
+        /* The application never saw the press, so its release must not come alone. */
+        bridge_expect_twin(button, FALSE, time);
+        return;
+    }
     if (!down && !held->down) return;   /* pressed in another application */
     held->stale = FALSE;
+    held->hidden = source == BRIDGE_MOUSE && down && (bridge_held_buttons() & (1u << (button - 1)));
     mouse = &bridge_click.held[BRIDGE_MOUSE][button];
     if (down && source != BRIDGE_MOUSE && mouse->down)
     {
@@ -225,24 +244,28 @@ void bridge_button_lost(unsigned int source, unsigned int button, DWORD time)
 /* An ordinary press or release. Returns TRUE if it was already delivered. */
 static BOOL bridge_native_click(HWND hwnd, unsigned int button, BOOL down, DWORD time)
 {
+    struct bridge_edge *edge = NULL;
     unsigned int i;
 
     if (button < 1 || button > BRIDGE_BUTTONS) return FALSE;
-    if (bridge_same(&bridge_click.pending, button, down, time))
+    if (bridge_twin(&bridge_click.pending, button, down, time)) edge = &bridge_click.pending;
+    else if (bridge_twin(&bridge_click.passed, button, down, time)) edge = &bridge_click.passed;
+    if (edge)
     {
-        typeof(bridge_click.held[0][0]) *held = &bridge_click.held[bridge_click.pending.source][button];
+        typeof(bridge_click.held[0][0]) *held = &bridge_click.held[edge->source][button];
         held->hwnd = hwnd;
         held->down = down;
-        held->supplied = FALSE;
-        bridge_click.pending.button = 0;
+        held->supplied = held->hidden = FALSE;
+        edge->button = 0;
         return FALSE;
     }
     for (i = 0; i < ARRAY_SIZE(bridge_click.supplied); ++i)
-        if (bridge_same(&bridge_click.supplied[i], button, down, time))
+        if (bridge_twin(&bridge_click.supplied[i], button, down, time))
         {
             bridge_click.supplied[i].button = 0;
             return TRUE;
         }
+    if (!down) bridge_click.held[BRIDGE_MOUSE][button].down = FALSE;    /* Now no device holds it. */
     bridge_click.native = (struct bridge_edge){.button = button, .down = !!down, .time = time, .hwnd = hwnd};
     return FALSE;
 }

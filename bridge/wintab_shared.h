@@ -19,7 +19,8 @@ enum bridge_counter
 void bridge_count(enum bridge_counter item);
 BOOL bridge_xi2_event(XGenericEventCookie *cookie);
 void bridge_batch_end(void);
-unsigned int bridge_lost_buttons(void);
+unsigned int bridge_lost_buttons(void);     /* held by a pen for the X server, but not really */
+unsigned int bridge_held_buttons(void);     /* held by a pen for the X server */
 
 /* mouse.c. A position is a fraction of the X screen, or NULL if unknown. */
 HWND bridge_window_at(const double *position);

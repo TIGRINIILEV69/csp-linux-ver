@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.7
+
+Pen driver revision 8. Update with **Drawing tablet → Update pen fix**, then reopen Paint from Bridge.
+
+Long random sessions with the simulated pen found three more cases. Each was reproduced on its own before the change.
+
+| Before | Now | Test |
+| --- | --- | --- |
+| A mouse click could be overlooked if Xwayland stamped its two reports 1 ms apart. If its release then got lost, the button stayed pressed. Seen on the first click in about 1 of 4 fresh starts | Reports are paired by their order, with a small allowance in time | `ordinary_event_a_moment_later` |
+| The same if Wine handled the two reports in separate steps | A report that ended one step is still expected in the next | `click_in_two_batches` |
+| A mouse press made while drawing is hidden by the pen, but its release still arrived | The release is hidden as well | `click_hidden_by_the_pen` |
+
 ## 0.1.6
 
 Pen driver revision 7. Update with **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. Run `register` or **Installation → Install desktop shortcuts** again to get error windows for launches from the desktop.
