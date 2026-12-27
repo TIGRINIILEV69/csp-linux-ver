@@ -94,6 +94,13 @@ unsigned int bridge_lost_buttons(void)
     return lost;
 }
 
+unsigned int bridge_held_buttons(void)
+{
+    unsigned int i, held = 0;
+    for (i = 0; i < bridge.pens; ++i) held |= bridge.pen[i].down;
+    return held;
+}
+
 /* The same absolute axes that Wintab uses, as a fraction of the X screen. */
 static const double *bridge_position(const struct bridge_pen *pen, double position[2])
 {

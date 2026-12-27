@@ -13,7 +13,7 @@ SOURCE = "https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz"
 SHA256 = "b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f"
 SYSTEM = Path("/usr")
 VERSION = "wine-11.23"
-REVISION = 7
+REVISION = 8
 UNIX = Path("lib/wine/x86_64-unix")
 # Never combine locally copied loader components with an upgraded system ABI.
 TRACK = ("bin/wine", "bin/wineserver", UNIX / "wine", UNIX / "wine-preloader",

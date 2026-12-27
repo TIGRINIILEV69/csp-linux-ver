@@ -30,7 +30,7 @@ It does not touch the desktop session. The compositor has a private runtime fold
 
 ```sh
 python3 -m bridge pen-fix
-BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r7-*/bin/wine) python3 -m unittest tests.test_rig -v
+BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r8-*/bin/wine) python3 -m unittest tests.test_rig -v
 ```
 
 | Variable | Effect |

@@ -36,6 +36,8 @@ for _name in ("device_names", "pressure_and_sparse_axes", "ordinary_clicks_pass_
               "native_event_first", "late_twins_of_many_taps", "window_under_the_pen", "contexts",
               "stroke_keeps_its_window", "lost_release", "release_in_the_next_frame", "zero_pressure_drag",
               "hover_after_a_silent_release", "mouse_while_drawing", "mouse_after_the_pen", "pen_after_the_mouse",
+              "click_in_two_batches", "ordinary_event_a_moment_later", "click_elsewhere",
+              "ordinary_events_after_the_release", "tablet_unplugged_while_drawing", "click_hidden_by_the_pen",
               "eraser_and_pen", "closed_window", "layout_change"):
     _add(_name)
 
@@ -499,6 +501,100 @@ static void pen_after_the_mouse(void) {
     button(MOUSE, 1, FALSE, TRUE);
     EXPECT("d42 u42 ");
 }
+static void click_in_two_batches(void) {
+    mouse_move(500, 600);
+    button(MOUSE, 1, TRUE, FALSE);
+    batch(0);                                   /* The ordinary event is still on its way. */
+    assert(!bridge_native_click(CANVAS, 1, TRUE, now + 1));
+    batch(5);
+    motion(STYLUS, 300, 400, 7, 12);            /* The pointer left, and its release was dropped. */
+    button(STYLUS, 1, TRUE, FALSE);
+    batch(5);
+    button(STYLUS, 1, FALSE, FALSE);
+    batch(5);
+    EXPECT("U42 D42@300,400 U42@300,400 ");
+}
+/* Xwayland sometimes stamps the ordinary event a millisecond later. */
+static void ordinary_event_a_moment_later(void) {
+    mouse_move(500, 600);
+    button(MOUSE, 1, TRUE, FALSE);
+    assert(!bridge_native_click(CANVAS, 1, TRUE, now + 1));
+    batch(5);
+    motion(STYLUS, 300, 400, 7, 12);            /* The pointer left, and its release was dropped. */
+    button(STYLUS, 1, TRUE, FALSE);
+    batch(0);
+    EXPECT("U42 D42@300,400 ");
+    assert(bridge_native_click(CANVAS, 1, TRUE, now + 1));  /* a late twin of the supplied press */
+    now += 5;
+    button(STYLUS, 1, FALSE, FALSE);
+    assert(!bridge_native_click(CANVAS, 1, FALSE, now + 1));
+    batch(5);
+    EXPECT("");                                 /* That was the ordinary release of the pen. */
+}
+/* A press for another application must not be taken for one of the next clicks. */
+static void click_elsewhere(void) {
+    mouse_move(1550, 900);
+    button(MOUSE, 1, TRUE, FALSE);
+    batch(50);
+    button(MOUSE, 1, FALSE, FALSE);
+    batch(50);
+    motion(STYLUS, 300, 400, 7, 12);
+    button(STYLUS, 1, TRUE, TRUE);
+    button(STYLUS, 1, FALSE, TRUE);
+    batch(5);
+    mouse_move(500, 600);
+    button(MOUSE, 1, TRUE, TRUE);
+    button(MOUSE, 1, FALSE, TRUE);
+    batch(5);
+    EXPECT("d42 u42 d42 u42 ");
+}
+/* A window manager can hold back the ordinary events, but not the raw ones. */
+static void ordinary_events_after_the_release(void) {
+    DWORD start = now;
+    mouse_move(500, 600);
+    button(MOUSE, 1, TRUE, FALSE);
+    batch(50);
+    button(MOUSE, 1, FALSE, FALSE);
+    batch(5);
+    assert(!bridge_native_click(CANVAS, 1, TRUE, start));
+    assert(!bridge_native_click(CANVAS, 1, FALSE, start + 50));
+    batch(50);
+    motion(STYLUS, 300, 400, 7, 12);
+    button(STYLUS, 1, TRUE, TRUE);
+    button(STYLUS, 1, FALSE, TRUE);
+    EXPECT("d42 u42 ");                         /* Nothing is left to release. */
+}
+/* The X server releases the buttons of a device that goes away. No raw event says so. */
+static void tablet_unplugged_while_drawing(void) {
+    motion(STYLUS, 300, 400, 7, 12);
+    button(STYLUS, 1, TRUE, TRUE);
+    batch(50);
+    EXPECT("d42 ");
+    mouse_move(500, 600);
+    button(MOUSE, 1, TRUE, TRUE);
+    batch(50);
+    button(MOUSE, 1, FALSE, TRUE);
+    batch(50);
+    EXPECT("d42 u42 ");
+}
+static void click_hidden_by_the_pen(void) {
+    motion(STYLUS, 300, 400, 7, 12);
+    button(STYLUS, 1, TRUE, TRUE);
+    batch(50);
+    mouse_move(500, 600);
+    button(MOUSE, 1, TRUE, FALSE);              /* The pen is drawing and holds the button. */
+    batch(50);
+    motion(STYLUS, 310, 400, 7, 12);
+    button(STYLUS, 1, FALSE, FALSE);            /* Now the mouse holds it. */
+    batch(50);
+    EXPECT("d42 U42@310,400 ");
+    button(MOUSE, 1, FALSE, TRUE);              /* The application never saw this press. */
+    batch(5);
+    EXPECT("");
+    button(MOUSE, 1, TRUE, TRUE);
+    button(MOUSE, 1, FALSE, TRUE);
+    EXPECT("d42 u42 ");
+}
 static void eraser_and_pen(void) {
     motion(STYLUS, 300, 400, 7, 12);
     button(STYLUS, 1, TRUE, TRUE);
@@ -542,6 +638,8 @@ int main(int argc, char **argv) {
     RUN(native_event_first) RUN(late_twins_of_many_taps) RUN(window_under_the_pen) RUN(contexts)
     RUN(stroke_keeps_its_window) RUN(lost_release) RUN(release_in_the_next_frame) RUN(zero_pressure_drag)
     RUN(hover_after_a_silent_release) RUN(mouse_while_drawing) RUN(mouse_after_the_pen) RUN(pen_after_the_mouse)
+    RUN(click_in_two_batches) RUN(ordinary_event_a_moment_later) RUN(click_elsewhere) RUN(ordinary_events_after_the_release)
+    RUN(tablet_unplugged_while_drawing) RUN(click_hidden_by_the_pen)
     RUN(eraser_and_pen) RUN(closed_window) RUN(layout_change)
     return 3;
 }
