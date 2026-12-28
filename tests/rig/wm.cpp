@@ -7,6 +7,7 @@
 //   foreign X Y W H   show an unrelated client's window on top
 //   hide              remove it again
 //   mask              print the X server's idea of the pressed pointer buttons
+//   panel             reserve a 30-pixel desktop panel below the work area
 //
 // "moveresize" is printed when a client asks for an interactive move.
 #include <X11/Xatom.h>
@@ -123,6 +124,11 @@ std::string run(const std::string &line)
     }
     if (what == "mask")
         return "mask " + std::to_string(pressedButtons());
+    if (what == "panel") {
+        setProperty(root, atom("_NET_WORKAREA"), XA_CARDINAL, {0L, 0L, 1920L, 1050L});
+        XSync(display, False);
+        return "ok";
+    }
     return "error";
 }
 

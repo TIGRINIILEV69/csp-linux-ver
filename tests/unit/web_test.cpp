@@ -268,6 +268,8 @@ private slots:
         QTest::addColumn<QString>("shown"); // The page afterwards, if it changes.
         const QString start = AssetsPage, account = "https://accounts.clip-studio.com/login", outside = "https://example.com/x";
         QTest::newRow("material") << start << QString(Sample) << QString(Sample) << "" << "" << "";
+        const QString signedIn = QString(Link) + LoginSharing;
+        QTest::newRow("signed-in material") << start << signedIn << signedIn << "" << "" << "";
         QTest::newRow("material on another page")
             << account << QString(Sample) << "" << "Open the material on Clip Studio Assets first." << "" << "";
         QTest::newRow("other link of the scheme") << start << "clipstudio://assets.clip-studio.com/delete/1" << ""

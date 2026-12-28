@@ -398,6 +398,9 @@ private slots:
         QTest::newRow("escaped comma") << QString(Link).replace(',', "%2C");
         QTest::newRow("lower case escape") << QString(Link).replace(',', "%2c");
         QTest::newRow("query") << QString(Link) + Query;
+        QTest::newRow("trailing slash") << QString(Link) + "/";
+        QTest::newRow("login sharing") << QString(Link) + LoginSharing;
+        QTest::newRow("escaped login sharing") << QString(Link).replace(',', "%2C") + QString(LoginSharing).replace("[]", "%5B%5D");
         QTest::newRow("no dashes") << "clipstudio://assets.clip-studio.com/materialdownload/1234567,a4a182a6d7724b9580ab055df82bb949";
     }
     void materialLinks()
@@ -421,6 +424,10 @@ private slots:
         QTest::newRow("shell") << link + "?x=$(id)";
         QTest::newRow("too long") << link + "?x=" + QString(4100, 'a');
         QTest::newRow("empty query") << link + "?";
+        QTest::newRow("extra path") << link + "/other" + LoginSharing;
+        QTest::newRow("double slash") << link + "/" + LoginSharing;
+        QTest::newRow("invalid login sharing") << link + LoginSharing + "%0a";
+        QTest::newRow("login sharing on other host") << QString(link).replace(".com/", ".com.example/") + LoginSharing;
         QTest::newRow("short key") << link.chopped(1);
         QTest::newRow("long key") << link + "0";
         QTest::newRow("long number") << QString(link).replace("1234567", "123456789012345");
@@ -526,6 +533,7 @@ private slots:
         QTest::addColumn<bool>("isPaint");
         QTest::addColumn<QString>("rest");
         QTest::newRow("asset") << "asset" << QString(Link) + Query << false << QString("|-url|") + Link + Query;
+        QTest::newRow("signed-in asset") << "asset" << QString(Link) + LoginSharing << false << QString("|-url|") + Link + LoginSharing;
         QTest::newRow("studio") << "studio" << "" << false << "";
         QTest::newRow("paint") << "paint" << "" << true << "";
     }

@@ -90,6 +90,8 @@ private slots:
         QTest::addColumn<QString>("error");
         QTest::newRow("action") << QStringList("launch") << "Unknown arguments: launch";
         QTest::newRow("too many") << QStringList({"paint", "a.clip", "b.clip"}) << "Unknown arguments: paint a.clip b.clip";
+        QTest::newRow("private link") << QStringList({"asset", QString(Link) + LoginSharing, "extra"})
+                                      << "Invalid arguments for a Clip Studio link.";
         QTest::newRow("option") << QStringList({"--fast", "paint"}) << "Unknown option 'fast'.";
         QTest::newRow("no release") << QStringList({"status", "--version"}) << "Missing value after '--version'.";
         QTest::newRow("release") << QStringList({"--version", "2.5", "status"}) << "Unknown release 2.5.";
@@ -249,9 +251,10 @@ private slots:
     {
         installEverything();
         QProcess process;
-        const QString errors = waitForWindow(process, {"--dialog", "asset", Link}, "QMessageBox");
+        const QString errors = waitForWindow(process, {"--dialog", "asset", QString(Link) + LoginSharing}, "QMessageBox");
         COMPARE_PART(errors, "Showing children of QMessageBox(");
         QVERIFY(!process.waitForFinished(200));
+        QVERIFY(!processFile(process.processId(), "cmdline").contains("login_sharing_code"));
         QCOMPARE(sandbox->calls(), QStringList());
         // A question is no reason to load a whole browser.
         QVERIFY(!processFile(process.processId(), "maps").contains("csp-bridge-web"));

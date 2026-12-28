@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 
 #include <cstdio>
+#include <cstring>
 
 using namespace bridge;
 
@@ -122,8 +123,15 @@ int execute(const Arguments &arguments, int &argc, char **argv)
 int main(int argc, char **argv)
 {
     QStringList words;
-    for (int i = 0; i < argc; ++i)
+    for (int i = 0; i < argc; ++i) {
         words += QString::fromLocal8Bit(argv[i]);
+        // The desktop journal can attach /proc/self/cmdline to a warning.
+        // Keep login-sharing codes out of that metadata while the prompt is open.
+        if (words.last().startsWith("clipstudio://")) {
+            if (char *query = std::strchr(argv[i], '?'))
+                std::memset(query, 0, std::strlen(query));
+        }
+    }
     QCommandLineParser parser;
     parser.addOptions({{{"h", "help"}, ""}, {"version", "", "release"}, {"replace-handler", ""}, {"dialog", ""}});
     if (!parser.parse(words))
@@ -135,8 +143,11 @@ int main(int argc, char **argv)
     const QStringList positional = parser.positionalArguments();
     const Arguments arguments{positional.value(0, "home"), positional.value(1), parser.value("version"),
                               parser.isSet("replace-handler"), parser.isSet("dialog")};
-    if (positional.size() > 2 || !Actions.contains(arguments.action))
+    if (positional.size() > 2 || !Actions.contains(arguments.action)) {
+        if (!positional.filter("clipstudio://").isEmpty())
+            return usageError("Invalid arguments for a Clip Studio link.");
         return usageError("Unknown arguments: " + positional.join(' '));
+    }
     if (arguments.action == "diagnostics" && !QStringList{"", "on", "off"}.contains(arguments.argument))
         return usageError("Use diagnostics on or diagnostics off.");
     if (parser.isSet("version")

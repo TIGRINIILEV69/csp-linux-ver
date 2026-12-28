@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- Bridge accepts signed-in Assets download links with a trailing slash and bracketed query parameters. It preserves the original link for Clip Studio and clears the query from Bridge’s process arguments while asking for confirmation.
+- Wine runner revision 11 waits for Paint’s workspace to load before checking the window size. It restores windows that fill the desktop above a panel as well as those that cover the entire monitor.
+- Run `./install`, choose **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. The optional KDE shortcut now leaves window sizing to Bridge.
+
 ## 0.2.2
 
 - Repeated launcher requests reuse the running window. Repeated links for a material share one confirmation while it is open.

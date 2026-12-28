@@ -28,6 +28,7 @@ namespace test {
 
 inline constexpr char Link[] = "clipstudio://assets.clip-studio.com/materialdownload/1234567,a4a182a6d7-724b-9580-ab05-5df82bb949";
 inline constexpr char Query[] = "?test=hello%2Btest%3D%3D&lang=en-us";
+inline constexpr char LoginSharing[] = "/?commonparametertype[]=login_sharing&login_sharing_code=sample&login_sharing_valid_seconds=60";
 
 /// PATH of the test run. The tests themselves see only fake programs.
 inline const QString SystemPath = qEnvironmentVariable("PATH");

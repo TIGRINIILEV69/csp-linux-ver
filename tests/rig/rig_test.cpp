@@ -1054,8 +1054,17 @@ private:
     void prepare() override {} // The test needs its own home folder first.
 
 private slots:
+    void launchAndDiagnostics_data()
+    {
+        QTest::addColumn<QString>("frame");
+        QTest::newRow("monitor") << "monitor";
+        QTest::newRow("delayed workspace above panel") << "work";
+        QTest::newRow("workspace with resize borders") << "borders";
+    }
+
     void launchAndDiagnostics()
     {
+        QFETCH(QString, frame);
         const QTemporaryDir home(QDir::tempPath() + "/csp-rig-home-XXXXXX");
         const QString data = home.filePath(".local/share"), prefix = data + "/csp-2.0/prefix", runners = data + "/csp-bridge/runners";
         QVERIFY(home.isValid() && QDir().mkpath(data + "/csp-2.0") && QDir().mkpath(runners));
@@ -1074,8 +1083,10 @@ private slots:
         environment.insert("CSP_BRIDGE_WINE_ROOT", installed);
         environment.insert("RIG_KEEP", "1");
         const bool windowHelper = QFileInfo::exists(runner + "/bin/paint-window.exe.so");
+        if (frame != "monitor")
+            QCOMPARE(r->manage("panel"), "ok");
         if (windowHelper)
-            environment.insert("RIG_FULLSCREEN", "1");
+            environment.insert("RIG_FULLSCREEN", frame);
         environment.remove("CSP_BRIDGE_XI2");
         const auto run = [&](const QStringList &arguments) { return bridge(environment, arguments); };
 

@@ -154,7 +154,8 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
         if (getenv("RIG_FULLSCREEN")) {
             RECT rect;
             GetWindowRect(window, &rect);
-            if (rect.left == 96 && rect.top == 54 && rect.right == 1824 && rect.bottom == 1026)
+            const bool panel = strcmp(getenv("RIG_FULLSCREEN"), "monitor") != 0;
+            if (rect.left == 96 && rect.top == (panel ? 52 : 54) && rect.right == 1824 && rect.bottom == (panel ? 997 : 1026))
                 SetWindowTextA(window, "restored");
         }
         break;
@@ -220,7 +221,8 @@ int main()
 
     WNDCLASSA type = {};
     type.lpfnWndProc = windowProcedure;
-    const bool full = getenv("RIG_FULLSCREEN");
+    const char *full = getenv("RIG_FULLSCREEN");
+    const bool panel = full && strcmp(full, "monitor") != 0;
     type.lpszClassName = full ? "742DEA58-ED6B-4402-BC11-20DFC6D08040" : "RigWindow";
     type.hCursor = LoadCursorA(nullptr, LPCSTR(IDC_ARROW));
     type.hbrBackground = HBRUSH(COLOR_WINDOW + 1);
@@ -228,10 +230,16 @@ int main()
     RegisterClassA(&type);
     if (full)
         canvas = CreateWindowExA(WS_EX_APPWINDOW, type.lpszClassName, "canvas", WS_OVERLAPPEDWINDOW,
-                                 0, 0, 1920, 1080, nullptr, nullptr, type.hInstance, nullptr);
+                                 0, 0, panel ? 800 : 1920, panel ? 600 : 1080, nullptr, nullptr, type.hInstance, nullptr);
     else
         canvas = create("canvas", 100, 100, 800, 600, nullptr);
     ShowWindow(canvas, SW_SHOW);
+    if (panel) {
+        // Paint first shows a small frame, then restores its saved workspace.
+        Sleep(600);
+        const int border = !strcmp(full, "borders") ? 4 : 0;
+        SetWindowPos(canvas, nullptr, -border, -border, 1920 + 2 * border, 1050 + 2 * border, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     addContext(canvas);
     CreateThread(nullptr, 0, readCommands, nullptr, 0, nullptr);
     printf("ready\n");

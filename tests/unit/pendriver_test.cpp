@@ -171,7 +171,7 @@ private slots:
         for (const QString &name : Tracked)
             sandbox->write("usr/" + name, name.toUtf8(), 0755);
         QCOMPARE(tag(), "4db3cc906c41e5568fb3"); // From wintab.destination() with the same files.
-        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r10-4db3cc906c41e5568fb3"));
+        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r11-4db3cc906c41e5568fb3"));
         for (const QString &name : Tracked) {
             sandbox->write("usr/" + name, "changed", 0755);
             QVERIFY2(!pendriver::destination().isEmpty() && !pendriver::destination().endsWith("4db3cc906c41e5568fb3"), qPrintable(name));

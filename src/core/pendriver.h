@@ -7,7 +7,7 @@
 
 namespace bridge::pendriver {
 
-inline constexpr int Revision = 10;
+inline constexpr int Revision = 11;
 
 /// Where Wine is installed. CSP_BRIDGE_WINE_ROOT replaces /usr for tests and unpacked copies.
 QString wineRoot();

@@ -2,7 +2,7 @@
 
 A Linux desktop launcher for the Windows editions of Clip Studio Paint and Clip Studio. CSP Bridge runs them under Wine and opens the official [Clip Studio Assets](https://assets.clip-studio.com/en-us/) catalog in your browser or inside Bridge. It is an independent project. CELSYS software, accounts, licenses and materials are not bundled.
 
-**Tested here** on x86-64 CachyOS with KDE Plasma, Wine 11.23 and [Clip Studio Paint PRO 2.0.6](https://www.clipstudio.net/en/dl/v20/). A clean installation reached an unactivated drawing canvas. The Brushes and 3D models pages loaded. A sample material link reached the companion app's sign-in window. Live Kamvas 16 (2021) tests confirmed brush pressure and alignment in Paint. The local driver also handles missing clicks on menus and tool buttons. Signed-in downloads and using downloaded 3D content still need verification. The other release profiles are experimental.
+**Tested here** on x86-64 CachyOS with KDE Plasma, Wine 11.23 and [Clip Studio Paint PRO 2.0.6](https://www.clipstudio.net/en/dl/v20/). A clean installation reached an unactivated drawing canvas. A signed-in brush download from the external browser completed in Clip Studio and appeared in the local catalog. Live Kamvas 16 (2021) tests confirmed brush pressure and alignment in Paint. The local driver also handles missing clicks on menus and tool buttons. Using downloaded 3D content still needs verification. The other release profiles are experimental.
 
 ## Use on another computer
 
@@ -32,7 +32,7 @@ If sign-in or a page fails, choose **Open in browser**. Use **Browser link** to 
 
 ## Pressure and position
 
-For Paint 2.0.6 with revision 10, launch Paint directly from Bridge for a movable window. The [optional desktop shortcut](extras/paint-desktop/README.md) also shows a mouse crosshair when the canvas cursor disappears.
+For Paint 2.0.6 with revision 11, launch Paint directly from Bridge for a movable window. The [optional desktop shortcut](extras/paint-desktop/README.md) also shows a mouse crosshair when the canvas cursor disappears.
 
 Connect the display and USB data cables before starting Paint. Open **Drawing tablet**, refresh the device list and test light and firm strokes. The readout tests Linux input. A mouse click reports no pressure. On KDE Wayland, select the pen and the screen under its tip, then choose **Apply**. The confirmation shows the prior assignment. This is a desktop-wide setting, and you can reselect the old assignment to undo it.
 
@@ -59,6 +59,8 @@ Revision 8 fixes three rarer cases that long random tests found in revision 7. B
 Revision 9 fixes going back to the mouse after using the pen. KDE and GNOME show a cursor for each device, but Xwayland has one pointer for both and never says that the pen has left. The driver now tells Paint when the pen comes and leaves. A pen that lies on the tablet no longer pulls the pointer away from the mouse, and mouse clicks land at the mouse even if the pen was used last. The pen takes over again when it touches the tablet, when you press its side button or when it moves about 15 pixels.
 
 Revision 10 uses Wine’s own title-bar drag handling for Paint 2.0.6. A startup helper built when wineg++ is available restores a maximized frame and reduces a monitor-sized frame to 90% of the work area. Smaller windows keep their size. To keep the original window behavior for one launch, use `CSP_BRIDGE_WINDOWED=0 csp-bridge paint`.
+
+Revision 11 waits for Paint to load its workspace and also recognizes a window that fills the space above a KDE panel. On a 1920×1080 display with a 30-pixel panel, that window starts at 1728×945. You can move it by dragging the title bar with the mouse or pen.
 
 To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 csp-bridge paint`.
 

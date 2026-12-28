@@ -16,10 +16,11 @@ bool isTrusted(const QUrl &url)
 
 QString materialId(const QString &url)
 {
-    // The browser may add login-sharing parameters. Keep the original URL intact.
+    // Signed-in downloads can end in /?commonparametertype[]=login_sharing&...
+    // The browser may escape the brackets. Pass the original URL to Clip Studio.
     static const QRegularExpression link(QRegularExpression::anchoredPattern(
         R"(clipstudio://assets\.clip-studio\.com/materialdownload/([0-9]{1,14}))"
-        R"((?:,|%2[cC])([a-fA-F0-9-]{32,40})(?:\?[a-zA-Z0-9._~%&=+,:/@?-]{1,4096})?)"));
+        R"((?:,|%2[cC])([a-fA-F0-9-]{32,40})/?(?:\?[a-zA-Z0-9._~%&=+,:/@?\[\]-]{1,4096})?)"));
     static const QRegularExpression badEscape("%(?![0-9a-fA-F]{2})");
     static const QRegularExpression unsafe(R"([\x{00}-\x{1f}\x{7f}"\\])");
     const auto match = link.match(url);
