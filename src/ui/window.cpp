@@ -2,6 +2,7 @@
 
 #include "desktop.h"
 #include "diagnostics.h"
+#include "instance.h"
 #include "library.h"
 #include "pendriver.h"
 
@@ -11,6 +12,7 @@
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QLockFile>
 #include <QTimer>
 
 #include <algorithm>
@@ -20,7 +22,8 @@ namespace bridge {
 namespace {
 
 constexpr const char *Sections[][2] = {
-    {"Home", "home"}, {"Clip Studio Assets", "store"}, {"Drawing tablet", "tablet"}, {"Installation", "settings"}};
+    {"Home", "home"}, {"Clip Studio Assets", "store"}, {"Downloads", "download"},
+    {"Drawing tablet", "tablet"}, {"Installation", "settings"}};
 
 /// QApplication keeps references to these.
 struct Application {
@@ -89,6 +92,7 @@ Window::Window(const Profile &profile) : profile(profile)
     connect(tablet, &Tablet::fixRequested, this, &Window::buildFix);
     stack->addWidget(homePage());
     stack->addWidget(new QWidget); // The store follows when it is needed.
+    stack->addWidget(downloadsPage());
     stack->addWidget(tablet);
     stack->addWidget(installationPage());
 
@@ -154,18 +158,66 @@ QWidget *Window::homePage()
     content->addLayout(cards, 3);
     struct Shortcut {
         const char *title, *symbol, *hint, *action;
+        Tab tab = Assets;
     };
-    for (const auto &[category, symbol, hint, action] : {
+    for (const auto &[category, symbol, hint, action, tab] : {
              Shortcut{"Brushes", "brush", "Pens, textures and brush sets", "Browse brushes"},
              Shortcut{"3D models", "cube", "Objects, heads and hands", "Browse 3D"},
-             Shortcut{"My downloads", "download", "Your Assets account history", "View downloads"}}) {
+             Shortcut{"Downloads", "download", "Local and online materials", "View downloads", DownloadsTab}}) {
         auto *panel = card(cards, category, hint, symbol);
         panel->addStretch();
-        panel->addWidget(button(action, [this, category] { showTab(Assets, category); }));
+        panel->addWidget(button(action, [this, category, tab] { showTab(tab, category); }));
         cards->setStretch(cards->count() - 1, 1);
     }
     content->addWidget(label("In Paint, open Window → Material → Download. Drag brushes to Sub Tool and 3D models onto the canvas.", "sub", true));
     return page;
+}
+
+QWidget *Window::downloadsPage()
+{
+    auto *page = new QWidget;
+    auto *content = column(page, 0, 14);
+    auto *local = card(content, "On this computer", "In Paint, open Window → Material → Download. "
+                       "Drag brushes to Sub Tool or models onto the canvas.", "folder");
+    downloadSummary = label("", "sub", true);
+    downloadSummary->setAccessibleName("Local downloads");
+    auto *summary = row({downloadSummary, button("Refresh", [this] { refreshDownloads(); }, {.icon = "refresh"})});
+    summary->setStretch(0, 1);
+    local->addLayout(summary);
+    materials = new QListWidget;
+    materials->setStyleSheet("QListWidget {background: white; border: 0;} QListWidget::item {padding: 5px;}");
+    local->addWidget(materials, 1);
+    auto *online = card(content, "Assets account history", "Items can appear online before Clip Studio finishes installing them. "
+                        "Sign in with the same account in both places. Choose Re-download online, confirm in Bridge, then check "
+                        "Data Transfers in Clip Studio.", "download");
+    online->addLayout(row({button("My downloads online", [this] {
+        if (!QDesktopServices::openUrl(QUrl(QString(AssetsPage) + "download-list")))
+            status("Could not open Assets. Check your default web browser.");
+    }, {.icon = "external", .style = "primary"}), Stretch()}));
+    content->addStretch();
+    return page;
+}
+
+void Window::refreshDownloads()
+{
+    materials->clear();
+    QString summary;
+    if (!profile.ready()) {
+        summary = "Install this release or select an installed release above.";
+    } else {
+        try {
+            const Downloads downloads = localDownloads(profile);
+            materials->addItems(downloads.names);
+            summary = downloads.names.isEmpty() ? "No downloads registered in Paint " + profile.release + "."
+                                                : QString("Paint %1  ·  %2 downloaded").arg(profile.release).arg(downloads.names.size());
+            if (downloads.incomplete)
+                summary += QString("  ·  %1 incomplete").arg(downloads.incomplete);
+        } catch (const Error &error) {
+            summary = error.text();
+        }
+    }
+    materials->setVisible(materials->count() > 0);
+    downloadSummary->setText(summary);
 }
 
 QWidget *Window::installationPage()
@@ -200,6 +252,13 @@ QWidget *Window::installationPage()
 void Window::updateStatus()
 {
     const bool ready = profile.ready();
+    for (int i = 0; i < release->count(); ++i) {
+        const bool installed = Profile(release->itemData(i).toString()).ready();
+        release->setItemIcon(i, installed ? icon("check", "#21624a") : QIcon());
+        release->setItemData(i, installed ? "Installed" : "Setup needed", Qt::ToolTipRole);
+    }
+    if (stack->currentIndex() == DownloadsTab)
+        refreshDownloads();
     logButton->setText(diagnostics::enabled(profile) ? "Stop diagnostics" : "Start diagnostics");
     state->setText(ready ? "Installed" : "Setup needed");
     setIconText(launch, ready ? "Launch Paint" : "Install Paint");
@@ -233,6 +292,7 @@ void Window::showTab(int tab, const QString &category)
     if (tab == Assets) {
         if (!store) {
             store = new Store;
+            connect(store, &Store::downloadsRequested, this, [this] { showTab(DownloadsTab); });
             connect(store, &Store::materialChosen, this, &Window::handOff);
             connect(store, &Store::browserLinkRequested, this, &Window::linkBrowser);
             QWidget *empty = stack->widget(Assets);
@@ -242,6 +302,8 @@ void Window::showTab(int tab, const QString &category)
         }
         store->open(category);
     }
+    if (tab == DownloadsTab)
+        refreshDownloads();
     if (tab == Pen)
         tablet->refresh();
     stack->setCurrentIndex(tab);
@@ -410,6 +472,24 @@ void Window::buildFix()
         work(pendriver::build);
 }
 
+void Window::activate(bool assets, const QString &version)
+{
+    if (windowState() & Qt::WindowMinimized)
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+    QWidget *target = QApplication::activeModalWidget();
+    if (!target && !job) {
+        const int index = release->findData(version);
+        if (index >= 0)
+            release->setCurrentIndex(index);
+        if (assets)
+            showTab(Assets);
+    }
+    if (!target)
+        target = this;
+    target->raise();
+    target->activateWindow();
+}
+
 void Window::closeEvent(QCloseEvent *event)
 {
     if (job) {
@@ -435,6 +515,15 @@ int runInterface(const Profile &profile, const QString &action, const QString &a
     application.app.setStyleSheet(Style);
     if (action == "asset") {
         try {
+            // Browsers can retry the same link while the first prompt is open.
+            makeFolder(paths().config, true);
+            QLockFile prompt(paths().config + "/asset-" + profile.version + "-" + materialId(argument) + ".lock");
+            prompt.setStaleLockTime(0);
+            if (!prompt.tryLock()) {
+                if (prompt.error() == QLockFile::LockFailedError)
+                    return 0;
+                throw Error("Cannot open a material confirmation for this release.");
+            }
             sendAsset(nullptr, profile, argument);
             return 0;
         } catch (const Error &error) {
@@ -442,7 +531,11 @@ int runInterface(const Profile &profile, const QString &action, const QString &a
             return 1;
         }
     }
+    Instance instance;
+    if (instance.forward(action, profile.version))
+        return 0;
     Window window(profile);
+    QObject::connect(&instance, &Instance::activate, &window, &Window::activate);
     if (action == "assets")
         window.showTab(Window::Assets);
     window.show();

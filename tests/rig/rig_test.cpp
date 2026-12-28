@@ -659,7 +659,7 @@ private slots:
         QTest::qWait(200);
         r->send({"ptr enter 500 500"});
         r->move(510, 510);
-        QVERIFY(r->waitForApplication("move finished", 5).contains("move finished"));
+        QVERIFY(r->waitForApplication("move finished", 5).filter("move finished").size() == 1);
         r->click(520, 520);
         QCOMPARE(buttons(r->log()), Released);
     }
@@ -717,6 +717,72 @@ private slots:
         r->hover(550, 250);
         r->tap(550, 250);
         QCOMPARE(clicks(r->log()), QStringList("up canvas 550 250") + clickAt(550, 250, "palette"));
+    }
+};
+
+// A compositor can ignore a delegated move. Verify that Paint can still move
+// itself, that the drag ends, and that clicks work without changing devices.
+class TitleBar : public RigTest {
+    Q_OBJECT
+public:
+    TitleBar() : RigTest({.windowed = true}) {}
+
+private slots:
+    void clickAfterPen()
+    {
+        r->hover(520, 400);
+        r->tap(520, 400);
+        r->leave();
+        r->log();
+        r->tell("drag moves");
+        r->click(310, 310);
+        QVERIFY(!r->waitForApplication("move finished", 5).isEmpty());
+        r->log();
+        r->click(400, 400);
+        const auto log = r->log();
+        QCOMPARE(clicks(log), clickAt(400, 400));
+        QCOMPARE(buttons(log), Released);
+    }
+
+    void drag_data()
+    {
+        QTest::addColumn<bool>("pen");
+        QTest::newRow("mouse") << false;
+        QTest::newRow("pen") << true;
+    }
+
+    void drag()
+    {
+        QFETCH(bool, pen);
+        r->tell("drag moves");
+        if (pen) {
+            r->hover(300, 300);
+            r->press(300, 300);
+        } else {
+            r->move(300, 300);
+            r->send({"ptr button 272 1"});
+        }
+        QTest::qWait(100);
+        if (pen)
+            r->stroke(380, 340);
+        else
+            r->move(380, 340);
+        QTest::qWait(100);
+        if (pen)
+            r->lift();
+        else
+            r->send({"ptr button 272 0"});
+        const auto result = r->waitForApplication("move finished", 5);
+        QVERIFY(!result.isEmpty());
+        QCOMPARE(result.last(), "move finished 180 140");
+        r->log();
+        if (pen)
+            r->tap(450, 450);
+        else
+            r->click(450, 450);
+        const auto log = r->log();
+        QCOMPARE(clicks(log), clickAt(450, 450));
+        QCOMPARE(buttons(log), Released);
     }
 };
 
@@ -1007,6 +1073,9 @@ private slots:
         environment.insert("PATH", installed + "/bin:" + environment.value("PATH"));
         environment.insert("CSP_BRIDGE_WINE_ROOT", installed);
         environment.insert("RIG_KEEP", "1");
+        const bool windowHelper = QFileInfo::exists(runner + "/bin/paint-window.exe.so");
+        if (windowHelper)
+            environment.insert("RIG_FULLSCREEN", "1");
         environment.remove("CSP_BRIDGE_XI2");
         const auto run = [&](const QStringList &arguments) { return bridge(environment, arguments); };
 
@@ -1040,7 +1109,9 @@ private slots:
         };
         for (const QDeadlineTimer end(30000); !end.hasExpired() && !log().contains("reply_ms");)
             QTest::qWait(200);
-        r->focus("canvas");
+        if (windowHelper)
+            QTRY_COMPARE_WITH_TIMEOUT(r->manage("focus restored"), "ok", 5000);
+        r->focus(windowHelper ? "restored" : "canvas");
         r->hover(300, 300);
         const QRegularExpression lost("lost_release=[1-9]");
         for (const QDeadlineTimer end(20000); !end.hasExpired() && !log().contains(lost);) {
@@ -1276,6 +1347,7 @@ int main(int argc, char **argv)
     Switching switching;
     LostRelease lostRelease;
     StuckMouse stuckMouse;
+    TitleBar titleBar;
     Windows windows;
     Busy busy;
     Eraser eraser;
@@ -1284,7 +1356,7 @@ int main(int argc, char **argv)
     Random random;
     int failed = 0;
     bool known = false;
-    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &switching, &lostRelease, &stuckMouse, &windows, &busy, &eraser,
+    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &switching, &lostRelease, &stuckMouse, &titleBar, &windows, &busy, &eraser,
                                                           &originalPath, &launcher, &random}) {
         const QMetaObject *type = test->metaObject();
         const bool isClass = wanted == QLatin1String(type->className());

@@ -54,7 +54,7 @@ target_link_libraries(rig_test PRIVATE core Qt6::Test)
 add_dependencies(rig_test compositor wm canvas csp-bridge)
 
 # Skipped unless BRIDGE_RIG_WINE names a private runner.
-foreach(class Ordinary Switching LostRelease StuckMouse Windows Busy Eraser OriginalPath Launcher Random)
+foreach(class Ordinary Switching LostRelease StuckMouse TitleBar Windows Busy Eraser OriginalPath Launcher Random)
   add_test(NAME rig.${class} COMMAND rig_test ${class})
   set_tests_properties(rig.${class} PROPERTIES LABELS rig TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP   : [A-Za-z]+::initTestCase")
 endforeach()

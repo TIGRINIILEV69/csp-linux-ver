@@ -29,6 +29,11 @@ void prepareWebView()
         create = nullptr;
 }
 
+bool webViewAvailable()
+{
+    return create != nullptr;
+}
+
 std::unique_ptr<WebView> createWebView(const WebEvents &events)
 {
     return std::unique_ptr<WebView>(create ? create(events) : nullptr);

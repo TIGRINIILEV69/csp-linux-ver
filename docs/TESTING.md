@@ -43,7 +43,7 @@ It does not touch the desktop session. The compositor has a private runtime fold
 
 ```sh
 build/csp-bridge pen-fix
-export BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r9-*/bin/wine)
+export BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r10-*/bin/wine)
 ctest --test-dir build --label-regex rig --parallel 6 --output-on-failure
 ```
 
@@ -54,6 +54,8 @@ ctest --test-dir build --label-regex rig --parallel 6 --output-on-failure
 | `BRIDGE_RIG_PREFIX` | Reuse a Wine prefix. Groups with the same prefix take turns. A prefix with Clip Studio in it is refused. |
 | `BRIDGE_RIG_SEEDS`, `BRIDGE_RIG_FIRST_SEED` | Number of random sessions, 3 by default, and where to start |
 | `BRIDGE_RIG_LOG` | Print the diagnostics log of the launcher test |
+
+The `TitleBar` group has the test window issue a caption move on a press. The simulated window manager ignores delegated moves. Mouse and pen drags must move the window by the expected offset, end on release and allow another click. A mouse click on the title bar after using the pen must finish without touching the pen again. When the runner contains the startup helper, `Launcher` starts a monitor-sized stand-in for Paint and waits for it to resize to 90% of the work area.
 
 A random session plays 40 actions: taps, strokes, clicks, lost releases, focus changes, pauses, and mouse clicks beside a resting pen or right after it. It then checks that no click was invented or moved, that every press ended, that packets came only while the pen was announced and that both devices still work. If one fails, the test prints the actions.
 

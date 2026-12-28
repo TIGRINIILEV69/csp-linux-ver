@@ -142,6 +142,8 @@ Rig::Rig(const QString &wine, const QString &prefix, const Options &options) : f
 
     addWine(environment, prefix);
     environment.insert("CSP_BRIDGE_XI2", options.workaround ? "1" : "0");
+    if (options.windowed)
+        environment.insert("CSP_BRIDGE_WINDOWED", "1");
     if (!options.application)
         return;
     application.emplace(QStringList{wine, Tools + QString("canvas.exe.so")}, environment);

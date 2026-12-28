@@ -255,8 +255,32 @@ private slots:
         QCOMPARE(sandbox->calls(), QStringList());
         // A question is no reason to load a whole browser.
         QVERIFY(!processFile(process.processId(), "maps").contains("csp-bridge-web"));
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+        const auto reset = qScopeGuard([] { qunsetenv("QT_QPA_PLATFORM"); });
+        QCOMPARE(run({"asset", Link}).code, 0); // No second confirmation.
+        QVERIFY(!process.waitForFinished(100));
         stop(process);
         QCOMPARE(sandbox->calls(), QStringList());
+    }
+
+    void repeatedLaunchesReuseOneWindow()
+    {
+        const QString program = sandbox->path("csp-bridge");
+        QVERIFY(QFile::copy(CSP_BRIDGE, program));
+        QProcess first;
+        COMPARE_PART(waitForWindow(first, {}, "bridge::Window", program), "Showing children of bridge::Window(");
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+        const auto reset = qScopeGuard([] { qunsetenv("QT_QPA_PLATFORM"); });
+        for (int i = 0; i < 7; ++i) {
+            const Result next = run({i % 2 ? "assets" : "home"}, program);
+            QCOMPARE(next.code, 0);
+        }
+        QVERIFY(!first.waitForFinished(100));
+        stop(first);
+        // Killing it leaves a stale socket. A new launcher must recover.
+        QProcess restarted;
+        COMPARE_PART(waitForWindow(restarted, {}, "bridge::Window", program), "Showing children of bridge::Window(");
+        stop(restarted);
     }
 
     void errorsOfMenuEntriesHaveAWindow()

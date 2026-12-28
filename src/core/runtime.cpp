@@ -13,6 +13,8 @@
 #include <QSaveFile>
 #include <QStorageInfo>
 
+#include <algorithm>
+
 namespace bridge {
 
 namespace {
@@ -202,6 +204,15 @@ qint64 Profile::start(const QString &action, const QString &argument) const
     QProcessEnvironment variables = environment();
     if (!runner.isEmpty() && !variables.contains("CSP_BRIDGE_XI2"))
         variables.insert("CSP_BRIDGE_XI2", "1");
+    const bool windowed = isPaint && version == "2.0" && !runner.isEmpty()
+                          && variables.value("CSP_BRIDGE_WINDOWED") != "0";
+    if (windowed)
+        variables.insert("CSP_BRIDGE_WINDOWED", "1");
+    else
+        variables.remove("CSP_BRIDGE_WINDOWED");
+    const QString helper = QFileInfo(runner).path() + "/paint-window.exe.so";
+    const bool restore = windowed && QFileInfo(helper).isFile()
+                         && std::ranges::none_of(processes(), [&](qint64 id) { return diagnostics::isPaint(*this, id); });
     const bool logging = isPaint && diagnostics::enabled(*this);
     if (logging && !runner.isEmpty())
         variables.insert("CSP_BRIDGE_WINTAB_COUNTERS", diagnostics::counters(*this));
@@ -215,6 +226,14 @@ qint64 Profile::start(const QString &action, const QString &argument) const
     qint64 pid = 0;
     if (!process.startDetached(&pid))
         throw Error("Cannot start Wine. " + process.errorString());
+    if (restore) {
+        QProcess window;
+        isolate(window);
+        window.setProcessEnvironment(environment());
+        window.setProgram(runner);
+        window.setArguments({helper, "--windowed"});
+        window.startDetached();
+    }
     if (logging)
         diagnostics::start(*this, pid);
     return pid;

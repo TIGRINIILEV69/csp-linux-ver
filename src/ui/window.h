@@ -6,6 +6,7 @@
 #include "tablet.h"
 
 #include <QMainWindow>
+#include <QListWidget>
 #include <QStackedWidget>
 #include <QThread>
 
@@ -34,8 +35,9 @@ bool sendAsset(QWidget *parent, const Profile &profile, const QString &link);
 class Window : public QMainWindow {
     Q_OBJECT
 public:
-    enum Tab { Home, Assets, Pen, Installation };
+    enum Tab { Home, Assets, DownloadsTab, Pen, Installation };
     explicit Window(const Profile &profile);
+    void activate(bool assets, const QString &version);
     void showTab(int tab, const QString &category = {});
 
 protected:
@@ -44,6 +46,8 @@ protected:
 private:
     QWidget *navigation();
     QWidget *homePage();
+    QWidget *downloadsPage();
+    void refreshDownloads();
     QWidget *installationPage();
     void updateStatus();
     void status(const QString &text);
@@ -75,6 +79,8 @@ private:
     QLabel *title, *info, *state, *detail, *location;
     QPushButton *launch, *file, *studioButton, *installButton, *localButton, *repairButton, *logButton;
     QProgressBar *busy;
+    QLabel *downloadSummary;
+    QListWidget *materials;
 };
 
 /// Shows the window, or only the question for a material link. Returns the exit code.

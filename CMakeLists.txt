@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(csp-bridge VERSION 0.2.1 LANGUAGES C CXX)
+project(csp-bridge VERSION 0.2.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 add_compile_options(-Wall -Wextra)
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Network DBus Widgets Svg)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core Network DBus Widgets Svg Sql)
 find_package(Qt6 6.6 QUIET OPTIONAL_COMPONENTS WebEngineWidgets)
 qt_standard_project_setup()
 
@@ -23,15 +23,16 @@ add_library(core STATIC
   src/core/diagnostics.cpp src/core/diagnostics.h
   src/core/pendriver.cpp src/core/pendriver.h)
 target_include_directories(core PUBLIC src/core)
-target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
+target_link_libraries(core PUBLIC Qt6::Core Qt6::Network Qt6::Sql)
 # The driver files are data here. They are compiled into Wine on the user's machine.
 qt_add_resources(core bridge PREFIX / BASE resources FILES resources/landscape.svg resources/mark.svg)
 qt_add_resources(core driver PREFIX /
-  FILES driver/probe.cpp driver/wintab_click.h driver/wintab_device.h driver/wintab_shared.h
+  FILES extras/paint-desktop/paint-window.cpp driver/probe.cpp driver/wintab_click.h driver/wintab_device.h driver/wintab_shared.h
         driver/wintab_stats.h driver/wintab_xi2.h)
 
 add_library(ui STATIC
   src/ui/design.cpp src/ui/design.h
+  src/ui/instance.cpp src/ui/instance.h
   src/ui/kde.cpp src/ui/kde.h
   src/ui/store.cpp src/ui/store.h
   src/ui/tablet.cpp src/ui/tablet.h

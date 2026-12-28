@@ -31,6 +31,7 @@ public:
 
 /// Loads the module. Must run before the QApplication exists.
 void prepareWebView();
+bool webViewAvailable();
 /// Returns nothing if the module is missing.
 std::unique_ptr<WebView> createWebView(const WebEvents &events);
 

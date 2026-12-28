@@ -55,6 +55,7 @@ private:
 
 struct Options {
     bool workaround = true;  // CSP_BRIDGE_XI2
+    bool windowed = false;  // use the Paint 2.0 title bar workaround
     bool application = true; // start the test application
 };
 

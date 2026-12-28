@@ -25,7 +25,7 @@ static HWND paintFrame()
     return paint ? window : nullptr;
 }
 
-int main()
+int main(int argc, char **)
 {
     SetProcessDPIAware();
     for (int attempt = 0; attempt < 120; ++attempt) {
@@ -35,6 +35,13 @@ int main()
         // The native helper needs the X window even if no resizing is needed.
         HANDLE xid = GetPropA(window, "__wine_x11_whole_window");
         if (!xid) continue;
+        // The Bridge passes an argument when a movable frame is requested.
+        // Leave the standalone cursor helper's previous behavior intact.
+        if (argc > 1 && IsZoomed(window) && !IsIconic(window)) {
+            if (!IsWindowEnabled(window) || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) continue;
+            ShowWindowAsync(window, SW_RESTORE);
+            continue;
+        }
         if (IsIconic(window) || IsZoomed(window)) {
             std::printf("%p\n", xid);
             return 0;

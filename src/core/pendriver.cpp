@@ -134,6 +134,9 @@ void installDriver(const QString &driver, const QString &target)
         link("wine", root + "/bin/winepath");
         for (const char *path : {"bin/wineserver", "share/wine", "lib/wine/i386-windows", "lib/wine/x86_64-windows"})
             link(system + "/" + path, root + "/" + path);
+        const QString helper = QFileInfo(driver).path() + "/paint-window.exe.so";
+        if (QFileInfo(helper).isFile())
+            copy(helper, root + "/bin/paint-window.exe.so");
         const QStringList keep{"wine", "wine-preloader", "ntdll.so"};
         for (const QFileInfo &file : QDir(system + "/" + Unix).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System)) {
             const QString place = root + "/" + Unix + file.fileName();
@@ -198,6 +201,13 @@ void patch(const QString &source)
                                        "    if (!button) bridge_count( %2 );\n").arg(down, counter) + call});
     }
     edit(driver + "mouse.c", mouse);
+
+    // A delegated move ungrabs the pointer and polls Xwayland's merged button
+    // state, which can stay pressed after KWin takes the grab. Use win32u's
+    // normal capture and WM_LBUTTONUP loop for pointer-driven caption moves.
+    const QString move = "    case SC_MOVE:";
+    edit(driver + "window.c", {{move, move + R"(
+        if (hittest == HTCAPTION && getenv( "CSP_BRIDGE_WINDOWED" )) goto failed;)"}});
 
     const QString xinput = "#include <X11/extensions/XInput.h>";
     const QString attach = "static BOOL tablet_attach_queue( HWND owner )";
@@ -272,6 +282,11 @@ void build(const Report &report)
     const QString driver = "dlls/winex11.drv/winex11.so";
     command({"make", QString("-j%1").arg(QThread::idealThreadCount()), driver}, {.folder = objects, .seconds = 1200});
     command({"strip", "--strip-unneeded", "-o", "winex11.so", driver}, {.folder = objects});
+    if (!which("wineg++").isEmpty()) {
+        replaceFile(objects + "/paint-window.cpp", resource("extras/paint-desktop/paint-window.cpp"));
+        command({"wineg++", "-m64", "-O2", "paint-window.cpp", "-o", "paint-window.exe", "-luser32"},
+                {.folder = objects, .seconds = 60});
+    }
     installDriver(objects + "/winex11.so", target);
     report("Wine pen fix installed. Restart Paint to use it.");
 }

@@ -4,6 +4,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QUuid>
 
 #include <sys/xattr.h>
 
@@ -125,6 +130,36 @@ QString userData(const Profile &profile)
     if (matches.size() > 1)
         throw Error(QString("Found libraries of several Wine users (%1). Move all but one out of %2.").arg(names.join(", "), users));
     return matches.first();
+}
+
+Downloads localDownloads(const Profile &profile)
+{
+    const QString file = userData(profile) + "/CELSYS/CLIPStudioCommon/MaterialDB/CatalogMaterial.cmdb";
+    if (!QFileInfo(file).isFile())
+        throw Error("No local catalog found. Open Clip Studio and check Manage materials.");
+    const QString connection = QUuid::createUuid().toString();
+    const auto cleanup = qScopeGuard([&] { QSqlDatabase::removeDatabase(connection); });
+    auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+    db.setDatabaseName(file);
+    db.setConnectOptions("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=100");
+    if (!db.open())
+        throw Error("Cannot read the material catalog. Check the Qt SQLite plugin and file permissions.");
+    QSqlQuery query(db);
+    query.setForwardOnly(true);
+    if (!query.exec("SELECT m.MaterialName, c.DownloadNotYet FROM MaterialModifier m "
+                    "JOIN CatalogMetaData c ON c.ModifierID = m._PW_ID "
+                    "WHERE c.Downloaded <> 0 OR c.DownloadNotYet <> 0 ORDER BY m._PW_ID DESC"))
+        throw Error("Cannot read this catalog. Check Data Transfers and Manage materials in Clip Studio.");
+    Downloads result;
+    while (query.next()) {
+        if (query.value(1).toBool())
+            ++result.incomplete;
+        else
+            result.names += query.value(0).toString();
+    }
+    if (query.lastError().isValid())
+        throw Error("Could not finish reading the material catalog. Try Refresh.");
+    return result;
 }
 
 void backupLibrary(const Profile &profile, const Report &report)

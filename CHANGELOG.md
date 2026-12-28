@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- Repeated launcher requests reuse the running window. Repeated links for a material share one confirmation while it is open.
+- Assets uses the default browser for shopping and social sign-in. The optional embedded store retains cookies and a disk cache.
+- **Downloads** distinguishes the installed release’s local catalog from account history. Installed releases have a check mark.
+- Private Wine driver revision 10 handles Paint 2.0.6 title-bar drags in Wine and restores a movable startup window when built with wineg++. Choose **Drawing tablet → Update pen fix** and reopen Paint from Bridge.
+
 ## 0.2.1
 
 Pen driver revision 9. Run `./install`, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge.

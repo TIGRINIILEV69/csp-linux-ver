@@ -132,6 +132,7 @@ class PenDriverTest : public QObject {
     void writeSource(const QString &folder)
     {
         sandbox->write(folder + "/dlls/winex11.drv/event.c", EventSource);
+        sandbox->write(folder + "/dlls/winex11.drv/window.c", "    case SC_MOVE:");
         sandbox->write(folder + "/dlls/winex11.drv/mouse.c", MouseSource);
         sandbox->write(folder + "/dlls/winex11.drv/wintab.c", WintabSource);
     }
@@ -170,7 +171,7 @@ private slots:
         for (const QString &name : Tracked)
             sandbox->write("usr/" + name, name.toUtf8(), 0755);
         QCOMPARE(tag(), "4db3cc906c41e5568fb3"); // From wintab.destination() with the same files.
-        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r9-4db3cc906c41e5568fb3"));
+        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r10-4db3cc906c41e5568fb3"));
         for (const QString &name : Tracked) {
             sandbox->write("usr/" + name, "changed", 0755);
             QVERIFY2(!pendriver::destination().isEmpty() && !pendriver::destination().endsWith("4db3cc906c41e5568fb3"), qPrintable(name));
@@ -398,11 +399,12 @@ private slots:
         writeSource("wine");
         pendriver::patch(sandbox->path("wine"));
         const QString folder = "wine/dlls/winex11.drv/";
-        QCOMPARE(entries(sandbox->path(folder)), QStringList({"event.c", "mouse.c", "wintab.c", "wintab_click.h", "wintab_device.h",
+        QCOMPARE(entries(sandbox->path(folder)), QStringList({"event.c", "mouse.c", "window.c", "wintab.c", "wintab_click.h", "wintab_device.h",
                                                               "wintab_shared.h", "wintab_stats.h", "wintab_xi2.h"}));
         QCOMPARE(text(folder + "wintab_xi2.h"), resource("driver/wintab_xi2.h"));
         QCOMPARE(text(folder + "event.c"), QString(EventSource).replace("drv.h\"", "drv.h\"\n#include \"wintab_shared.h\"")
                                                + "    if (count) bridge_batch_end();\n");
+        COMPARE_PART(text(folder + "window.c"), "hittest == HTCAPTION");
         const QString mouse = text(folder + "mouse.c"), wintab = text(folder + "wintab.c");
         QCOMPARE(mouse.count("    if (bridge_pointer_moved( root, event->time )) return TRUE;\n    pt = map_event_coords("), 2);
         COMPARE_PART(mouse, "        POINT at = bridge_cursor( winX, winY );\n        *pos = root_to_virtual_screen( at.x, at.y );");
@@ -449,8 +451,8 @@ private slots:
         for (const QString &file : files) {
             // The patch only adds text or replaces a few words, so most lines must still be there.
             const QString before = QString::fromUtf8(readFile(source + driver + file)), after = text("wine" + driver + file);
-            const bool patched = QStringList{"event.c", "mouse.c", "wintab.c"}.contains(file);
-            QCOMPARE(after.contains("bridge_"), patched);
+            const bool patched = QStringList{"event.c", "mouse.c", "window.c", "wintab.c"}.contains(file);
+            QCOMPARE(after.contains("bridge_", Qt::CaseInsensitive), patched);
             if (!patched)
                 QCOMPARE(after, before);
             QStringList lines = before.split('\n');

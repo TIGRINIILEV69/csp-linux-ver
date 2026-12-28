@@ -181,10 +181,39 @@ private slots:
 
     void settings()
     {
-        QVERIFY(view()->page()->profile()->isOffTheRecord()); // No account stays on disk.
+        auto *profile = view()->page()->profile();
+        QVERIFY(!profile->isOffTheRecord());
+        QCOMPARE(profile->persistentCookiesPolicy(), QWebEngineProfile::ForcePersistentCookies);
+        QCOMPARE(profile->httpCacheType(), QWebEngineProfile::DiskHttpCache);
+        QCOMPARE(profile->httpCacheMaximumSize(), 128 * 1024 * 1024);
         QVERIFY(!view()->page()->settings()->testAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls));
         QCOMPARE(view()->zoomFactor(), 0.9);
         QVERIFY(view()->page()->profile()->urlSchemeHandler("clipstudio"));
+    }
+
+    void remembersSession()
+    {
+        QVERIFY(load(AssetsPage));
+        run("document.cookie = 'login=test; SameSite=Lax; Secure'");
+        web.reset();
+        web = createWebView({.link = [](const QString &) {}, .problem = [](const QString &) {},
+                             .address = [](const QUrl &) {}, .progress = [](int) {},
+                             .loaded = [this](bool ok) { loaded += ok; }});
+        trustTheSite(view()->page());
+        QVERIFY(load(AssetsPage));
+        run("document.title = document.cookie");
+        QTRY_VERIFY(view()->title().contains("login=test"));
+    }
+
+    void providerSignIn()
+    {
+        QVERIFY(load("https://accounts.clip-studio.com/login"));
+        for (const QString provider : {"accounts.google.com", "appleid.apple.com"}) {
+            opened.clear();
+            run("location.href = 'https://" + provider + "/authorize?state=private'");
+            QTRY_COMPARE(opened, QStringList({"https://assets.clip-studio.com/en-us/download-list"}));
+            QVERIFY(site->requests.filter(provider).isEmpty());
+        }
     }
 
     void shutdownOrder()
@@ -197,7 +226,8 @@ private slots:
         {
             Window window(Profile("2.0"));
             window.show();
-            window.showTab(Window::Assets); // The store starts to load its page at once.
+            window.showTab(Window::Assets);
+            findButton(window, "Browse inside Bridge")->click();
             QTest::qWait(50);
             QVERIFY(window.close());
         }

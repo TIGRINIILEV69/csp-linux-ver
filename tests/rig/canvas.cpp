@@ -126,7 +126,9 @@ void click(HWND window, const Button &button, POINT p)
         dragMoves = false;
         ReleaseCapture();
         SendMessageA(window, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
-        printf("move finished\n");
+        RECT rect;
+        GetWindowRect(window, &rect);
+        printf("move finished %d %d\n", int(rect.left), int(rect.top));
     } else {
         SetCapture(window);
     }
@@ -148,6 +150,14 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
         }
     }
     switch (message) {
+    case WM_SIZE:
+        if (getenv("RIG_FULLSCREEN")) {
+            RECT rect;
+            GetWindowRect(window, &rect);
+            if (rect.left == 96 && rect.top == 54 && rect.right == 1824 && rect.bottom == 1026)
+                SetWindowTextA(window, "restored");
+        }
+        break;
     case WM_MOUSEMOVE:
         ClientToScreen(window, &p);
         printf("move %s %d %d %d\n", nameOf(window), int(p.x), int(p.y), int(wParam & (MK_LBUTTON | MK_RBUTTON)));
@@ -210,12 +220,17 @@ int main()
 
     WNDCLASSA type = {};
     type.lpfnWndProc = windowProcedure;
-    type.lpszClassName = "RigWindow";
+    const bool full = getenv("RIG_FULLSCREEN");
+    type.lpszClassName = full ? "742DEA58-ED6B-4402-BC11-20DFC6D08040" : "RigWindow";
     type.hCursor = LoadCursorA(nullptr, LPCSTR(IDC_ARROW));
     type.hbrBackground = HBRUSH(COLOR_WINDOW + 1);
     type.hInstance = GetModuleHandleA(nullptr);
     RegisterClassA(&type);
-    canvas = create("canvas", 100, 100, 800, 600, nullptr);
+    if (full)
+        canvas = CreateWindowExA(WS_EX_APPWINDOW, type.lpszClassName, "canvas", WS_OVERLAPPEDWINDOW,
+                                 0, 0, 1920, 1080, nullptr, nullptr, type.hInstance, nullptr);
+    else
+        canvas = create("canvas", 100, 100, 800, 600, nullptr);
     ShowWindow(canvas, SW_SHOW);
     addContext(canvas);
     CreateThread(nullptr, 0, readCommands, nullptr, 0, nullptr);

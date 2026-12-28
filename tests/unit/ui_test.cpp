@@ -2,6 +2,7 @@
 #include "desktop.h"
 #include "diagnostics.h"
 #include "fake_web.h"
+#include "instance.h"
 #include "library.h"
 #include "pendriver.h"
 #include "widgets.h"
@@ -11,6 +12,8 @@
 #include <QLibrary>
 #include <QPointingDevice>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTabletEvent>
 
 using namespace bridge;
@@ -290,17 +293,64 @@ private slots:
         Window window(*profile);
         QCOMPARE(labelText(window, "title"), "Home");
         const auto *stack = window.findChild<QStackedWidget *>();
-        const QStringList names{"Home", "Clip Studio Assets", "Drawing tablet", "Installation"};
-        for (const int tab : {0, 1, 2, 3, 1, 0}) {
+        const QStringList names{"Home", "Clip Studio Assets", "Downloads", "Drawing tablet", "Installation"};
+        for (const int tab : {0, 1, 2, 3, 4, 1, 0}) {
             QVERIFY(click(window, names[tab]));
             QCOMPARE(labelText(window, "title"), names[tab]);
             QCOMPARE(stack->currentIndex(), tab);
-            QCOMPARE(stack->count(), 4);
-            for (int i = 0; i < 4; ++i)
+            QCOMPARE(stack->count(), 5);
+            for (int i = 0; i < names.size(); ++i)
                 QCOMPARE(findButton(window, names[i])->isChecked(), i == tab);
             window.grab(); // Also paints the banner, combo boxes and the pad.
         }
         QCOMPARE(window.findChildren<Store *>().size(), 1);
+    }
+
+    void forwardAssets()
+    {
+        Instance running, second;
+        QVERIFY(!running.forward("home", "2.0"));
+        QSignalSpy activation(&running, &Instance::activate);
+        QVERIFY(second.forward("assets", "4.0"));
+        QTRY_COMPARE(activation.size(), 1);
+        QCOMPARE(activation.first(), QVariantList({true, "4.0"}));
+    }
+
+    void localAndOnlineDownloads()
+    {
+        installEverything();
+        writeLibrary("sample");
+        const QString file = userData(*profile) + "/CELSYS/CLIPStudioCommon/MaterialDB/CatalogMaterial.cmdb";
+        QVERIFY(QDir().mkpath(QFileInfo(file).path()));
+        QVERIFY(!QFileInfo::exists(file));
+        Window window(*profile);
+        QVERIFY(click(window, "View downloads"));
+        QCOMPARE(labelText(window, "title"), "Downloads");
+        QVERIFY(!QFileInfo::exists(file));
+        QVERIFY(opened.isEmpty());
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE", "test");
+            db.setDatabaseName(file);
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec("CREATE TABLE MaterialModifier(_PW_ID INTEGER, MaterialName TEXT)"));
+            QVERIFY(query.exec("CREATE TABLE CatalogMetaData(ModifierID INTEGER, Downloaded INTEGER, DownloadNotYet INTEGER)"));
+            QVERIFY(query.exec("INSERT INTO MaterialModifier VALUES (1,'Bundled'), (2,'Brush'), (3,'Pending')"));
+            QVERIFY(query.exec("INSERT INTO CatalogMetaData VALUES (1,0,0), (2,1,0), (3,1,1)"));
+        }
+        QSqlDatabase::removeDatabase("test");
+        const auto before = readFile(file);
+        QCOMPARE(localDownloads(*profile).names, QStringList({"Brush"}));
+        QCOMPARE(localDownloads(*profile).incomplete, 1);
+        window.showTab(Window::DownloadsTab);
+        auto *list = window.findChild<QListWidget *>();
+        QCOMPARE(list->count(), 1);
+        QCOMPARE(list->item(0)->text(), "Brush");
+        QCOMPARE(readFile(file), before);
+        QVERIFY(click(window, "My downloads online"));
+        QCOMPARE(opened, QStringList({"https://assets.clip-studio.com/en-us/download-list"}));
+        releases(window)->setCurrentIndex(0);
+        QCOMPARE(list->count(), 0);
     }
 
     void installationState_data()
@@ -619,8 +669,9 @@ private slots:
         QVERIFY(std::ranges::any_of(store->findChildren<QLabel *>(),
                                     [](const QLabel *label) { return label->text().startsWith("Qt WebEngine is unavailable."); }));
         QVERIFY(store->findChild<QProgressBar *>()->isHidden());
-        QVERIFY(click(*store, "Open in browser"));
         QCOMPARE(opened, QStringList("https://assets.clip-studio.com/en-us/search?type=brush&order=dl"));
+        QVERIFY(click(*store, "Sign in / My downloads"));
+        QCOMPARE(opened.last(), "https://assets.clip-studio.com/en-us/download-list");
     }
 
     void categories_data()
@@ -643,6 +694,10 @@ private slots:
         Store store;
         store.open(category);
         const QString page = "https://assets.clip-studio.com/en-us/" + address;
+        QCOMPARE(web->open, 0);
+        QCOMPARE(opened, category.isEmpty() ? QStringList() : QStringList(page));
+        opened.clear();
+        QVERIFY(click(store, "Browse inside Bridge"));
         QCOMPARE(web->calls, QStringList("load " + page));
         QCOMPARE(store.findChild<Combo *>()->currentText(), category.isEmpty() ? "All materials" : category);
         store.open(); // Back on the tab, the page is still there.
@@ -657,7 +712,10 @@ private slots:
         QVERIFY(web);
         QCOMPARE(web->prepared, 1);
         auto store = std::make_unique<Store>();
+        QCOMPARE(web->open, 0);
+        QVERIFY(click(*store, "Browse inside Bridge"));
         QCOMPARE(web->open, 1);
+        web->calls.clear();
         for (const char *name : {"Back", "Forward", "Reload"})
             QVERIFY(click(*store, name));
         QCOMPARE(web->calls, QStringList({"back", "forward", "reload"}));
@@ -690,12 +748,16 @@ private slots:
         // Only catalog pages without an account are worth opening elsewhere.
         const QString detail = "https://assets.clip-studio.com/en-us/detail?id=1702962";
         for (const QString &address :
-             {detail, QString("https://accounts.clip-studio.com/login?token=1"), QString("https://assets.clip-studio.com/en-us/login"),
+             {detail + "&code=secret#secret", QString("https://accounts.clip-studio.com/login?token=1"), QString("https://assets.clip-studio.com/en-us/login"),
               QString("https://example.com/detail"), QString("http://assets.clip-studio.com/en-us/search")})
             web->events.address(QUrl(address));
         QVERIFY(click(*store, "Open in browser"));
         QCOMPARE(opened, QStringList(detail));
 
+        QVERIFY(click(*store, "Close embedded shop"));
+        QCOMPARE(web->open, 0);
+        QVERIFY(click(*store, "Browse Assets"));
+        QCOMPARE(opened.last(), QString(AssetsPage));
         store.reset();
         QCOMPARE(web->open, 0);
     }

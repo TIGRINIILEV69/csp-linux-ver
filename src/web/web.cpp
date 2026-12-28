@@ -51,6 +51,8 @@ protected:
         }
         if (!isMainFrame)
             return QStringList{"https", "about", "data", "blob"}.contains(url.scheme());
+        if (browserSignIn(url))
+            return false;
         if (isTrusted(url) || url.toString() == "about:blank")
             return true;
         if (url.scheme() == "https" && type == NavigationTypeLinkClicked)
@@ -61,9 +63,24 @@ protected:
     }
 
 private:
+    // A provider redirect belongs to the session that created it. Start a
+    // fresh sign-in at Assets in the system browser without copying its state.
+    bool browserSignIn(const QUrl &target)
+    {
+        if (target.scheme() != "https" || !QStringList{"accounts.google.com", "appleid.apple.com",
+                                                       "account.apple.com"}.contains(target.host()))
+            return false;
+        const bool ok = QDesktopServices::openUrl(QUrl(QString(AssetsPage) + "download-list"));
+        events.problem(ok ? "Choose Google or Apple in your browser and continue shopping there."
+                          : "Could not open the sign-in page. Check your default browser.");
+        return true;
+    }
+
     void popup(QWebEngineNewWindowRequest &request)
     {
         const QUrl target = request.requestedUrl();
+        if (request.isUserInitiated() && browserSignIn(target))
+            return;
         if (isTrusted(target))
             setUrl(target);
         else if (target.scheme() == "clipstudio")
@@ -94,10 +111,13 @@ private:
 
 class EmbeddedStore : public WebView {
 public:
-    explicit EmbeddedStore(const WebEvents &events) : profile(new QWebEngineProfile), page(new StorePage(profile.get(), events)), view(new QWebEngineView)
+    explicit EmbeddedStore(const WebEvents &events) : profile(new QWebEngineProfile("assets")), view(new QWebEngineView)
     {
-        // This profile is off the record, so no account cookies stay on disk.
+        profile->setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies);
+        profile->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
+        profile->setHttpCacheMaximumSize(128 * 1024 * 1024);
         profile->installUrlSchemeHandler("clipstudio", &scheme);
+        page = std::make_unique<StorePage>(profile.get(), events);
         view->setPage(page.get());
         view->setZoomFactor(0.9);
         QObject::connect(view, &QWebEngineView::urlChanged, view, events.address);

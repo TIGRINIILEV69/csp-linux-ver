@@ -1,12 +1,12 @@
 # CSP Bridge
 
-A Linux desktop launcher for the Windows editions of Clip Studio Paint and Clip Studio. CSP Bridge runs them under Wine and opens the official [Clip Studio Assets](https://assets.clip-studio.com/en-us/) catalog in its own tab. It is an independent project. CELSYS software, accounts, licenses and materials are not bundled.
+A Linux desktop launcher for the Windows editions of Clip Studio Paint and Clip Studio. CSP Bridge runs them under Wine and opens the official [Clip Studio Assets](https://assets.clip-studio.com/en-us/) catalog in your browser or inside Bridge. It is an independent project. CELSYS software, accounts, licenses and materials are not bundled.
 
 **Tested here** on x86-64 CachyOS with KDE Plasma, Wine 11.23 and [Clip Studio Paint PRO 2.0.6](https://www.clipstudio.net/en/dl/v20/). A clean installation reached an unactivated drawing canvas. The Brushes and 3D models pages loaded. A sample material link reached the companion app's sign-in window. Live Kamvas 16 (2021) tests confirmed brush pressure and alignment in Paint. The local driver also handles missing clicks on menus and tool buttons. Signed-in downloads and using downloaded 3D content still need verification. The other release profiles are experimental.
 
 ## Use on another computer
 
-1. Install Wine with 32-bit Windows app support, xdg-utils, CMake, a C++20 compiler and Qt 6.6 or later with its SVG module and Qt WebEngine. On CachyOS or Arch, run `sudo pacman -S --needed base-devel cmake wine xdg-utils qt6-base qt6-svg qt6-webengine`. Without WebEngine, Bridge is built without the embedded catalog and opens your external browser. KDE pen mapping needs a Plasma Wayland session.
+1. Install Wine with 32-bit Windows app support, xdg-utils, CMake, a C++20 compiler and Qt 6.6 or later with its SVG and SQL modules, the Qt SQLite plugin and optional Qt WebEngine. On CachyOS or Arch, run `sudo pacman -S --needed base-devel cmake wine xdg-utils qt6-base qt6-svg qt6-webengine`. Without WebEngine, Bridge is built without the embedded catalog and opens your external browser. KDE pen mapping needs a Plasma Wayland session.
 2. Unpack the source archive or clone the repository, open a terminal in its folder and run `./install` as your regular user. It builds Bridge and installs a user-local copy. To try it without installing, build it as described under [Development](#development), start `build/csp-bridge` and select **Installation → Install desktop shortcuts** later.
 3. Open **CSP Bridge** in the application menu. Select the release covered by your license. Click **Install Paint** or **Installation → Choose installer** for your own trusted CELSYS installer. The default 2.0 profile uses `CSP_206w_setup.exe`. Allow at least 4 GiB per installation and an internet connection for missing Wine Gecko components. Use the default directory if an installer asks.
 4. Choose **Launch Paint**. To test 2.0.6 before activation, click **PRO** under **Try Clip Studio Paint** and dismiss the OS warning. Saving may be disabled. You control any login, activation or device switch. If CELSYS asks to switch devices, review its [activation guidance](https://support.clip-studio.com/en-us/faq/articles/20190102) before proceeding.
@@ -17,10 +17,14 @@ In the commands below, `csp-bridge` stands for `~/.local/share/csp-bridge/csp-br
 
 ## Download a brush or model
 
-1. Click **Open Clip Studio** and sign in to the companion app. In CSP Bridge choose **Clip Studio Assets** or a Home card. Sign in with the same CELSYS account. The embedded session is temporary and is separate from the companion app.
-2. Select **Brushes**, **3D models** or **Poses**. For a first test, filter by **Free** and choose a material compatible with your Paint version. Check the price and terms before selecting **Download**. CELSYS handles purchases and entitlement checks. A site action may already have taken place by the time Bridge asks to open the app.
-3. Confirm the material ID and release in Bridge. Clip Studio handles the transfer and registers the material. Watch its transfer indicator. The **My downloads** view shows your online history.
-4. In Paint open **Window → Material** and select **Download**. Drag a brush into the **Sub Tool** palette or a [3D object](https://support.clip-studio.com/en-us/faq/articles/20210074) onto the canvas. See the [CELSYS Assets guide](https://assets.clip-studio.com/en-us/help).
+1. In **Clip Studio Assets**, choose **Sign in / My downloads**. Sign in with Google, Apple or email in your default browser. Keep shopping in that browser. **Browse Assets**, **Brushes** and **3D models** also use it by default.
+2. Select an installed release (check mark) and click **Open Clip Studio**. Sign into that companion app with the same Clip Studio account. On 2.0.6 use the account email and Clip Studio password. CELSYS documents [social sign-in for app version 4.0 and later](https://support.clip-studio.com/en-us/faq/articles/20250003). Your browser session is separate.
+3. Pick a compatible material. Check the price and terms before selecting **Download** or [**Re-download**](https://support.clip-studio.com/en-us/faq/articles/20200112). CELSYS handles purchases and entitlement checks. A site action may already have taken place by the time Bridge asks for confirmation.
+4. Allow the browser to open CSP Bridge and confirm the material ID and release. Check **Data Transfers** in Clip Studio for progress or errors. A request can appear in the account history before the transfer finishes.
+5. In Bridge choose **Downloads → Refresh**. This reads the selected release’s material catalog in read-only mode. It lists entries flagged as downloaded, counts incomplete entries separately and excludes bundled materials. Use **My downloads online** to see account history. If a catalog is unavailable or has a different format, check **Manage materials** in Clip Studio.
+6. In Paint open **Window → Material → Download**. Drag a brush into the **Sub Tool** palette or a [3D object](https://support.clip-studio.com/en-us/faq/articles/20210074) onto the canvas. See the [CELSYS Assets guide](https://assets.clip-studio.com/en-us/help).
+
+**Browse inside Bridge** starts the optional embedded shop. It saves site cookies including session cookies and caches up to 128 MiB of web content locally. Sign out on the website to end that session. CELSYS can expire a session or request another login. Google and Apple sign-in restart at Assets in your normal browser. No sign-in tokens are copied between browsers. Click the close icon to return to the browser options.
 
 Wine may leave the companion app's original store panel blank or missing. Bridge provides the catalog separately and hands the official material download link to the companion in the selected Wine installation. It does not patch CELSYS binaries or directly edit material databases.
 
@@ -28,7 +32,7 @@ If sign-in or a page fails, choose **Open in browser**. Use **Browser link** to 
 
 ## Pressure and position
 
-For Paint 2.0.6 on KDE Wayland, the [optional desktop shortcut](extras/paint-desktop/README.md) restores a movable window and shows a mouse crosshair when the canvas cursor disappears.
+For Paint 2.0.6 with revision 10, launch Paint directly from Bridge for a movable window. The [optional desktop shortcut](extras/paint-desktop/README.md) also shows a mouse crosshair when the canvas cursor disappears.
 
 Connect the display and USB data cables before starting Paint. Open **Drawing tablet**, refresh the device list and test light and firm strokes. The readout tests Linux input. A mouse click reports no pressure. On KDE Wayland, select the pen and the screen under its tip, then choose **Apply**. The confirmation shows the prior assignment. This is a desktop-wide setting, and you can reselect the old assignment to undo it.
 
@@ -53,6 +57,8 @@ Revision 7 fixes switching between the pen and the mouse. When a pen that touche
 Revision 8 fixes three rarer cases that long random tests found in revision 7. Bridge pairs two reports of each click, and it overlooked a pair if Xwayland stamped the second one a millisecond later or Wine handled them in two steps. A release that got lost afterwards was then not noticed. A mouse press made while the pen was drawing could also send a release without a press.
 
 Revision 9 fixes going back to the mouse after using the pen. KDE and GNOME show a cursor for each device, but Xwayland has one pointer for both and never says that the pen has left. The driver now tells Paint when the pen comes and leaves. A pen that lies on the tablet no longer pulls the pointer away from the mouse, and mouse clicks land at the mouse even if the pen was used last. The pen takes over again when it touches the tablet, when you press its side button or when it moves about 15 pixels.
+
+Revision 10 uses Wine’s own title-bar drag handling for Paint 2.0.6. A startup helper built when wineg++ is available restores a maximized frame and reduces a monitor-sized frame to 90% of the work area. Smaller windows keep their size. To keep the original window behavior for one launch, use `CSP_BRIDGE_WINDOWED=0 csp-bridge paint`.
 
 To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 csp-bridge paint`.
 
