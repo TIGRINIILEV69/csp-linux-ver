@@ -5,13 +5,21 @@
  * Two views of each button are kept. `down` is what the X server believes.
  * `lost` is the part of it that is no longer true, because the compositor moved
  * the pen to another surface and sent the release there or nowhere. The tablet
- * protocol allows that. Xwayland 26.1 has no handling for it. */
+ * protocol allows that. Xwayland 26.1 has no handling for it.
+ *
+ * Xwayland also never says that the pen came or left. Without WT_PROXIMITY an
+ * application keeps waiting for the pen while the mouse is used. And a desktop
+ * has a cursor for each device, but the X server has one pointer. A pen that
+ * lies on the tablet reports small movements and would take it from the mouse. */
 #include <X11/extensions/XInput2.h>
 
 #define TIP 1u
 #define SAME_GESTURE 20     /* ms. A compositor sends "out", "in" and "up" back to back */
 #define LIFTED 60           /* ms without pressure after a contact that had some */
 #define IDLE 250            /* ms of silence. A pen that touches the tablet reports constantly */
+#define AWAY 50             /* ms of silence of a pen in the air, while the mouse moves */
+#define STILL 200           /* ms within a small area. A hand moves the pen on */
+#define AREA (262144 / 128) /* axis units. 15 pixels of 1920, 3 mm on a 16 inch display */
 
 struct bridge_pen
 {
@@ -21,6 +29,11 @@ struct bridge_pen
     DWORD stale_time, last_time, zero_time;
     BOOL touched, zero;     /* this contact had pressure. It now has none */
     HWND target;            /* receives the whole stroke, even if the focus changes */
+    HWND present;           /* was told that the pen is there */
+    BOOL left;              /* the latest event was the reset that Xwayland does when the pen leaves */
+    BOOL aside;             /* The mouse is in use. The pen counts again when it touches or moves */
+    double rest[2];         /* where the pen has been since rest_time, more or less */
+    DWORD rest_time;
 };
 
 static __thread struct
@@ -29,9 +42,13 @@ static __thread struct
     HWND owner[16];
     unsigned int pens, owners;
     int master;
+    struct bridge_pen *current;     /* moves the X pointer. NULL for the mouse */
+    int parked;                     /* the mouse device, if the X pointer is still where the pen was */
+    POINT place;                    /* that place */
 } bridge;
 
 static BOOL tablet_button(HWND hwnd, XEvent *event, BOOL query_state);
+static void bridge_lose(struct bridge_pen *pen, unsigned int mask);
 
 static struct bridge_pen *bridge_find_pen(int device)
 {
@@ -122,7 +139,35 @@ static HWND bridge_receiver(const double *position)
     return bridge_owns(hwnd) && NtUserIsWindowEnabled(hwnd) ? hwnd : 0;
 }
 
-static void bridge_packet(const struct bridge_pen *pen, HWND target, unsigned int button, BOOL down, DWORD time)
+/* Tell the application that the pen came to one of its windows, or with 0 that it
+ * left. The packet of that message has no contact in it. */
+static void bridge_proximity(struct bridge_pen *pen, HWND target, DWORD time)
+{
+    XProximityNotifyEvent event = {.deviceid = pen->device, .time = time, .axes_count = 6};
+    unsigned int i;
+
+    if (pen->present == target) return;
+    for (i = 0; i < 6; ++i) event.axis_data[i] = i == 2 ? 0 : pen->axes[i];
+    button_state[pen->cursor] = 0;
+    if (pen->present)
+    {
+        bridge_count(COUNT_PEN_OUT);
+        tablet_proximity(pen->present, (XEvent *)&event, FALSE);
+    }
+    pen->present = target;
+    if (!target) return;
+    /* If the other end of the pen was there, it was turned over. */
+    for (i = 0; i < bridge.pens; ++i)
+    {
+        if (&bridge.pen[i] == pen) continue;
+        bridge_lose(&bridge.pen[i], ~0u);
+        bridge_proximity(&bridge.pen[i], 0, time);
+    }
+    bridge_count(COUNT_PEN_IN);
+    tablet_proximity(target, (XEvent *)&event, TRUE);
+}
+
+static void bridge_packet(struct bridge_pen *pen, HWND target, unsigned int button, BOOL down, DWORD time)
 {
     XEvent event = {0};
     XDeviceMotionEvent *motion = (XDeviceMotionEvent *)&event;
@@ -130,6 +175,7 @@ static void bridge_packet(const struct bridge_pen *pen, HWND target, unsigned in
     int i;
 
     if ((pen->valid & 3) != 3) return;
+    bridge_proximity(pen, target, time);
     /* Use the state at event time. Querying the X server here can block and
      * can see a later button state during quick successive taps. */
     button_state[pen->cursor] = pen->down & ~pen->lost;
@@ -188,6 +234,7 @@ static void bridge_press(struct bridge_pen *pen, unsigned int button, DWORD time
     if (!(pen->down & ~pen->lost)) pen->target = bridge_receiver(position);
     pen->down |= bit;
     pen->lost &= ~bit;
+    pen->aside = FALSE;
     if (bit == TIP)
     {
         pen->touched = pen->axes[2] > 0;
@@ -213,28 +260,68 @@ static void bridge_release(struct bridge_pen *pen, unsigned int button, DWORD ti
 }
 
 /* The mouse is in use. A pen that went quiet with a button down has left.
- * One that still reports pressure is drawing, and the mouse was only nudged. */
-static void bridge_settle_pens(DWORD time)
+ * One that still reports pressure is drawing, and the mouse was only nudged.
+ * That is also likely if the pen is moving through the air. */
+static void bridge_mouse_used(BOOL pressed, DWORD time)
 {
     unsigned int i;
     for (i = 0; i < bridge.pens; ++i)
     {
         struct bridge_pen *pen = &bridge.pen[i];
+        DWORD quiet = time - pen->last_time;
         if (pen->stale) bridge_lose(pen, pen->stale);
         if ((pen->down & ~pen->lost) &&
-            (time - pen->last_time >= IDLE || ((pen->down & TIP) && pen->touched && pen->axes[2] <= 0)))
+            (quiet >= IDLE || ((pen->down & TIP) && pen->touched && pen->axes[2] <= 0)))
             bridge_lose(pen, ~0u);
+        if (pen->aside || (pen->down & ~pen->lost)) continue;
+        if (!pressed && quiet < AWAY && time - pen->rest_time < STILL) continue;
+        pen->aside = TRUE;
+        bridge_proximity(pen, 0, time);
     }
+}
+
+enum bridge_origin bridge_ordinary_motion(POINT root, DWORD time)
+{
+    if (!bridge.pens) return MOTION_MOUSE;
+    if (bridge.current)
+    {
+        bridge.place = root;
+        return bridge.current->aside ? MOTION_IGNORE : MOTION_PEN;
+    }
+    /* Not a motion. Another window came up under the X pointer. */
+    if (bridge.parked && root.x == bridge.place.x && root.y == bridge.place.y) return MOTION_IGNORE;
+    bridge.parked = 0;
+    bridge_mouse_used(FALSE, time);
+    return MOTION_MOUSE;
+}
+
+BOOL bridge_pen_aside(void)
+{
+    return bridge.current && bridge.current->aside;
+}
+
+/* Decide whether the pen is in use, or only lies there. */
+static void bridge_watch_rest(struct bridge_pen *pen, DWORD time)
+{
+    BOOL used = pen->axes[2] > 0 || (pen->down & ~pen->lost);
+
+    if (!used && fabs(pen->axes[0] - pen->rest[0]) <= AREA && fabs(pen->axes[1] - pen->rest[1]) <= AREA) return;
+    pen->rest[0] = pen->axes[0];
+    pen->rest[1] = pen->axes[1];
+    pen->rest_time = time;
+    if (used || !bridge_mouse_held()) pen->aside = FALSE;
 }
 
 static void bridge_motion(struct bridge_pen *pen, XIRawEvent *raw)
 {
-    double x = pen->axes[0], y = pen->axes[1];
+    double old[6];
+    BOOL reset;
     DWORD time = raw->time;
     HWND foreground, target;
     int i, k = 0;
 
     if (pen->stale && time - pen->stale_time > SAME_GESTURE) bridge_lose(pen, pen->stale);
+    memcpy(old, pen->axes, sizeof(old));
     /* XI2 only sends changed axes, with no gaps in the values array. */
     for (i = 0; i < 6 && i < raw->valuators.mask_len * 8; ++i)
         if (XIMaskIsSet(raw->valuators.mask, i))
@@ -242,6 +329,11 @@ static void bridge_motion(struct bridge_pen *pen, XIRawEvent *raw)
             pen->axes[i] = raw->valuators.values[k++];
             pen->valid |= 1 << i;
         }
+    /* Xwayland resets everything but the position when the pen leaves. */
+    reset = !pen->axes[2] && !pen->axes[3] && !pen->axes[4] && !pen->axes[5] &&
+            (old[2] || old[3] || old[4] || old[5]) && pen->axes[0] == old[0] && pen->axes[1] == old[1];
+    pen->left = reset && (old[3] || old[4] || old[5]);  /* Without tilt it can be an ordinary lift. */
+    bridge_watch_rest(pen, time);
 
     if (pen->axes[2] > 0)
     {
@@ -253,9 +345,8 @@ static void bridge_motion(struct bridge_pen *pen, XIRawEvent *raw)
     }
     else if (pen->down & ~pen->lost)
     {
-        /* Xwayland resets everything but the position when the pen leaves. A
-         * release can follow in the next frame, so decide when the batch ends. */
-        if (!pen->axes[3] && !pen->axes[4] && !pen->axes[5] && pen->axes[0] == x && pen->axes[1] == y)
+        /* A release can follow in the next frame, so decide when the batch ends. */
+        if (reset)
         {
             if (!pen->stale) pen->stale_time = time;
             pen->stale = pen->down & ~pen->lost;
@@ -274,6 +365,7 @@ static void bridge_motion(struct bridge_pen *pen, XIRawEvent *raw)
         }
     }
 
+    if (pen->aside) return;
     foreground = NtUserGetForegroundWindow();
     target = (pen->down & ~pen->lost) ? pen->target : bridge_owns(foreground) ? foreground : 0;
     if (target) bridge_packet(pen, target, 0, FALSE, time);
@@ -292,14 +384,20 @@ BOOL bridge_xi2_event(XGenericEventCookie *cookie)
     if (cookie->evtype == XI_DeviceChanged)
     {
         XIDeviceChangedEvent *change = cookie->data;
-        if (change->reason == XISlaveSwitch && change->deviceid == bridge.master && !bridge_find_pen(change->sourceid))
-            bridge_settle_pens(change->time);
+        if (change->reason != XISlaveSwitch || change->deviceid != bridge.master) return FALSE;
+        pen = bridge_find_pen(change->sourceid);
+        if (pen) bridge.parked = 0;
+        else if (bridge.current) bridge.parked = change->sourceid;
+        bridge.current = pen;
+        if (!pen) bridge_mouse_used(FALSE, change->time);
         return FALSE;
     }
     if (cookie->evtype != XI_RawMotion && !down && cookie->evtype != XI_RawButtonRelease) return FALSE;
 
     if ((pen = bridge_find_pen(raw->deviceid)))
     {
+        bridge.current = pen;
+        bridge.parked = 0;
         if (cookie->evtype == XI_RawMotion) bridge_motion(pen, raw);
         else if (raw->detail > 0 && raw->detail <= 32)
         {
@@ -313,8 +411,15 @@ BOOL bridge_xi2_event(XGenericEventCookie *cookie)
     /* The master repeats the pen's buttons. Only the mouse is new here. */
     if (!bridge_find_pen(raw->sourceid))
     {
-        if (down) bridge_settle_pens(raw->time);
-        bridge_button(BRIDGE_MOUSE, raw->detail, down, raw->time, NULL);
+        double position[2];
+        unsigned int held;
+        BOOL known;
+        if (down) bridge_mouse_used(TRUE, raw->time);
+        /* While the pen is drawing or holds the same button, a click of the mouse is an accident. */
+        held = bridge_held_buttons() & ~bridge_lost_buttons();
+        known = raw->sourceid == bridge.parked && raw->detail > 0 && raw->detail <= BRIDGE_WHEEL &&
+                !(held & (TIP | 1u << (raw->detail - 1))) && bridge_mouse_position(raw->sourceid, position);
+        bridge_button(BRIDGE_MOUSE, raw->detail, down, raw->time, known ? position : NULL);
     }
     return TRUE;
 }
@@ -323,6 +428,11 @@ BOOL bridge_xi2_event(XGenericEventCookie *cookie)
 void bridge_batch_end(void)
 {
     unsigned int i;
-    for (i = 0; i < bridge.pens; ++i) if (bridge.pen[i].stale) bridge_lose(&bridge.pen[i], bridge.pen[i].stale);
+    for (i = 0; i < bridge.pens; ++i)
+    {
+        struct bridge_pen *pen = &bridge.pen[i];
+        if (pen->stale) bridge_lose(pen, pen->stale);
+        if (pen->left && !(pen->down & ~pen->lost)) bridge_proximity(pen, 0, pen->last_time);
+    }
     bridge_flush_click();
 }

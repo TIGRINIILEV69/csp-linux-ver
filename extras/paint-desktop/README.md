@@ -43,14 +43,16 @@ Run these commands from this directory. They keep a backup of an existing deskto
 
 ## Mouse and pen handoff
 
-The tested Plasma 6.8 setup also used the following optional desktop-wide setting. It makes the mouse pick up at the last pen position. Record the current value first so you can restore it later.
+Pen driver revision 9 corrects mouse clicks after the pen, so the following desktop-wide setting is only a matter of taste. It makes the mouse pick up at the last pen position. While the pen lies on the tablet, KWin then keeps moving the mouse back to it. If the mouse sticks to the pen, turn the setting off. Record the current value first so you can restore it later.
 
 ```sh
 kreadconfig6 --file kcminputrc --group Tablet --key SyncWithMouse --default unset
 kwriteconfig6 --file kcminputrc --group Tablet --key SyncWithMouse --type bool --notify true
 ```
 
-Save your work, close Paint and reopen it from the desktop shortcut. Drag the title bar and test pen pressure. Lift the pen, move the mouse across the canvas, then select another tool in the toolbar. Repeat several times. The crosshair should give way to the normal pointer over the toolbar. The helpers do not change menu hover behavior or guarantee recovery of dropped clicks.
+Save your work, close Paint and reopen it from the desktop shortcut. Drag the title bar and test pen pressure. Lift the pen, move the mouse across the canvas, then select another tool in the toolbar. Repeat several times. The crosshair should give way to the normal pointer over the toolbar. The helpers do not change menu hover behavior or guarantee recovery of dropped clicks. That is the job of the pen driver.
+
+The canvas cursor may have been missing because Paint was never told that the pen had left. Revision 9 does that. Try Paint from the regular menu entry first. If the cursor stays visible there, you do not need `paint-cursor`.
 
 ## Undo
 

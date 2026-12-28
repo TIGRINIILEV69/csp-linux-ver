@@ -30,6 +30,13 @@ foreach(scenario
     ordinary_events_after_the_release
     tablet_unplugged_while_drawing
     click_hidden_by_the_pen
+    presence
+    lift_without_tilt
+    side_button_without_tilt
+    resting_pen
+    click_where_the_mouse_is
+    mouse_button_while_drawing
+    hovering_while_the_table_shakes
     eraser_and_pen
     closed_window
     layout_change)

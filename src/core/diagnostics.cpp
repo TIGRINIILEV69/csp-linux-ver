@@ -28,7 +28,7 @@ const std::vector<QByteArray> ProbeFields{"reply_ms", "enabled", "focused", "foc
                                           "motion", "pressure_samples", "peak", "redraw"};
 /// A sample is worth a line if one of these changed.
 const std::vector<QByteArray> Events{"motion", "focus_changes", "wine_motion", "pointer_down", "pointer_up",
-                                     "recovered_down", "recovered_up", "lost_release", "mouse_recovered"};
+                                     "recovered_down", "recovered_up", "lost_release", "mouse_recovered", "mouse_placed"};
 
 using Signature = std::array<qint64, 3>;
 
@@ -172,7 +172,8 @@ void observe(const Profile &profile, qint64 pid, Log &log)
 
 const std::vector<QByteArray> DriverFields{
     "wine_motion", "wine_pressure", "tip_down", "tip_up", "wintab_reads", "wintab_attach", "pointer_down", "pointer_up",
-    "recovered_down", "recovered_up", "other_window_pressure", "lost_release", "mouse_recovered"};
+    "recovered_down", "recovered_up", "other_window_pressure", "lost_release", "mouse_recovered",
+    "pen_in", "pen_out", "mouse_placed"};
 
 QString folder(const Profile &profile)
 {
@@ -314,7 +315,8 @@ std::optional<std::vector<quint32>> readCounters(const QString &path)
     const QByteArray data = file.read(4 * DriverFields.size() + 1);
     const size_t count = data.size() / 4;
     // Sizes written by the driver revisions so far.
-    if (data.size() % 4 || !(count == 6 || count == 8 || count == 10 || count == 11 || count == DriverFields.size()))
+    if (data.size() % 4
+        || !(count == 6 || count == 8 || count == 10 || count == 11 || count == 13 || count == DriverFields.size()))
         return std::nullopt;
     std::vector<quint32> values(count);
     std::memcpy(values.data(), data.constData(), data.size());
