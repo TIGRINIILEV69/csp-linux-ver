@@ -197,7 +197,7 @@ private slots:
             std::vector<quint32> values(count);
             std::iota(values.begin(), values.end(), 4294967290U);
             sandbox->write("counters", bytes(values));
-            const bool known = std::set<size_t>{6, 8, 10, 11, 13}.contains(count);
+            const bool known = std::set<size_t>{6, 8, 10, 11, 13, 16}.contains(count);
             const std::optional<std::vector<quint32>> found = readCounters(path);
             QVERIFY2(found.has_value() == known, qPrintable(QString::number(count)));
             QVERIFY(!known || *found == values);
@@ -222,7 +222,10 @@ private slots:
                                                               {"COUNT_RECOVERED_UP", "recovered_up"},
                                                               {"COUNT_OTHER_WINDOW", "other_window_pressure"},
                                                               {"COUNT_LOST_RELEASE", "lost_release"},
-                                                              {"COUNT_MOUSE_RECOVERED", "mouse_recovered"}};
+                                                              {"COUNT_MOUSE_RECOVERED", "mouse_recovered"},
+                                                              {"COUNT_PEN_IN", "pen_in"},
+                                                              {"COUNT_PEN_OUT", "pen_out"},
+                                                              {"COUNT_MOUSE_PLACED", "mouse_placed"}};
         const QString shared = QString::fromUtf8(resource("driver/wintab_shared.h")).section("enum bridge_counter", 1).section('}', 0, 0);
         QStringList names, expected;
         for (const auto &match : QRegularExpression("COUNT_\\w+").globalMatch(shared))

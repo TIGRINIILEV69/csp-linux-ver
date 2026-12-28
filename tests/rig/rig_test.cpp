@@ -109,6 +109,19 @@ QStringList held(const QStringList &log)
     return result;
 }
 
+/// What Wintab says about the pen, and whether packets came while it was away.
+QStringList presence(const QStringList &log)
+{
+    QStringList result;
+    for (const QString &line : log) {
+        if (line.startsWith("pen "))
+            result += line;
+        else if (line.startsWith("packet") && !result.isEmpty() && result.last().startsWith("pen out"))
+            result += "packet without a pen";
+    }
+    return result;
+}
+
 /// Which mouse buttons the application believes to be down at the end.
 QString buttons(const QStringList &log)
 {
@@ -288,6 +301,181 @@ private slots:
         const QStringList log = r->log();
         QCOMPARE(actions(log), QStringList({"down", "up"}));
         QCOMPARE(buttons(log), Released);
+    }
+};
+
+/// From the pen to the mouse and back. A desktop has a cursor for each of them, but the X server has one pointer.
+class Switching : public RigTest {
+    Q_OBJECT
+
+    static QStringList moves(const QStringList &log)
+    {
+        QStringList result = log.filter(QRegularExpression("^move "));
+        result.removeDuplicates();
+        return result;
+    }
+
+private slots:
+    void applicationHearsThatThePenLeft()
+    {
+        for (int round = 0; round < 3; ++round) {
+            r->hover(300, 300);
+            r->tap(300, 300);
+            r->hover(320, 300);
+            QCOMPARE(presence(r->log()), QStringList("pen in canvas"));
+            r->leave();
+            QCOMPARE(presence(r->log()), QStringList("pen out canvas"));
+            r->click(500, 500);
+            const QStringList log = r->log();
+            QCOMPARE(presence(log), QStringList());
+            QCOMPARE(clicks(log), clickAt(500, 500));
+        }
+    }
+
+    /// The pen may leave without a sign. Then the application has to know before it sees the mouse.
+    void mouseMovesAfterASilentPen()
+    {
+        r->hover(300, 300);
+        r->tap(300, 300);
+        QTest::qWait(100);
+        QCOMPARE(presence(r->log()), QStringList("pen in canvas"));
+        r->move(500, 500);
+        const QStringList log = r->log();
+        QCOMPARE(presence(log), QStringList("pen out canvas"));
+        QVERIFY(log.indexOf("pen out canvas") < log.indexOf("move canvas 500 500 0"));
+    }
+
+    void penTurnedOver()
+    {
+        r->hover(300, 300);
+        r->hover(300, 300, "eraser");
+        r->tap(300, 300, "eraser");
+        const QStringList log = r->log();
+        QCOMPARE(presence(log), QStringList({"pen in canvas", "pen out canvas", "pen in canvas"}));
+        QVERIFY(endsReleased(packets(log)));
+    }
+
+    /// The X pointer is still where the pen was.
+    void clickWithoutMovingTheMouse()
+    {
+        r->tell("palette 700 200 300 300");
+        for (const auto &[place, window] : {std::pair{QPoint(500, 500), "canvas"}, {QPoint(800, 300), "palette"}}) {
+            r->move(place.x(), place.y());
+            r->hover(300, 300);
+            r->tap(300, 300);
+            r->leave();
+            r->log();
+            r->send({QString("ptr button %1 1").arg(rig::Left)});
+            QTest::qWait(20);
+            r->send({QString("ptr button %1 0").arg(rig::Left)});
+            QCOMPARE(clicks(r->log()), clickAt(place.x(), place.y(), window));
+        }
+    }
+
+    void clickInAnotherApplicationWithoutMoving()
+    {
+        r->manage("foreign 400 300 200 200");
+        r->focus("canvas");
+        r->move(450, 350);
+        r->hover(300, 300);
+        r->tap(300, 300);
+        r->leave();
+        r->log();
+        for (int i = 0; i < 2; ++i) {
+            r->send({QString("ptr button %1 1").arg(rig::Left)});
+            QTest::qWait(20);
+            r->send({QString("ptr button %1 0").arg(rig::Left)});
+        }
+        const QStringList log = r->log();
+        QCOMPARE(clicks(log), QStringList());
+        QCOMPARE(buttons(log), Released);
+    }
+
+    void penRestsOnTheTabletWhileTheMouseWorks()
+    {
+        r->tell("palette 700 200 300 300");
+        r->hover(300, 300);
+        r->tap(300, 300);
+        r->rest(300, 300);
+        r->log();
+
+        r->rest(300, 300, {"ptr motion 750 300", "ptr motion 800 300"});
+        QStringList log = r->log();
+        QCOMPARE(presence(log), QStringList("pen out canvas"));
+        QCOMPARE(moves(log).last(), "move palette 800 300 0");
+
+        const QString press = QString("ptr button %1 1").arg(rig::Left), release = QString("ptr button %1 0").arg(rig::Left);
+        r->rest(300, 300, {press, "", release}, 10);
+        QCOMPARE(clicks(r->log()), clickAt(800, 300, "palette"));
+
+        r->rest(300, 300, {"ptr motion 500 500"}, 5);
+        r->log();
+        r->rest(300, 300, {press, "ptr motion 510 500", "ptr motion 520 500", "ptr motion 530 500", release}, 10);
+        log = r->log();
+        QCOMPARE(clicks(log), QStringList({"down canvas 500 500", "up canvas 530 500"}));
+        QCOMPARE(held(log), QStringList({"move canvas 510 500 1", "move canvas 520 500 1", "move canvas 530 500 1"}));
+        QCOMPARE(presence(log), QStringList());
+
+        r->rest(300, 300, {"ptr motion 800 300"}, 5);
+        r->log();
+        QTest::qWait(150); // Wine then asks the driver for the pointer.
+        r->rest(300, 300, {}, 5);
+        r->post("cursor");
+        QCOMPARE(r->waitForApplication("cursor").last(), "cursor 800 300");
+        r->waitForApplication("done");
+        r->send({"ptr wheel 1"});
+        QCOMPARE(r->log().filter("wheel"), QStringList("wheel palette 800 300 -1"));
+    }
+
+    /// Only the pen counts then. The X server hides such a press, because the pen holds that button.
+    void mouseButtonWhileDrawing()
+    {
+        r->move(500, 500);
+        r->hover(300, 300);
+        r->press(300, 300);
+        r->stroke(310, 310);
+        r->send({QString("ptr button %1 1").arg(rig::Left)});
+        r->stroke(320, 320);
+        r->send({QString("ptr button %1 0").arg(rig::Left)});
+        r->stroke(330, 330);
+        r->lift();
+        const QStringList log = r->log();
+        QCOMPARE(clicks(log), QStringList({"down canvas 300 300", "up canvas 330 330"}));
+        QCOMPARE(buttons(log), Released);
+    }
+
+    void penIsPickedUpAgain()
+    {
+        r->hover(300, 300);
+        r->rest(300, 300);
+        r->rest(300, 300, {"ptr motion 500 500"}, 5);
+        r->log();
+        r->tap(301, 300); // Touching is enough,
+        QStringList log = r->log();
+        QCOMPARE(clicks(log), clickAt(301, 300));
+        QCOMPARE(presence(log), QStringList("pen in canvas"));
+        QVERIFY(pressures(log).contains(30000));
+        r->rest(300, 300);
+        r->rest(300, 300, {"ptr motion 500 500"}, 5);
+        r->log();
+        r->hover(400, 400); // and so is moving it.
+        log = r->log();
+        QCOMPARE(presence(log), QStringList("pen in canvas"));
+        QCOMPARE(moves(log).last(), "move canvas 401 400 0");
+    }
+
+    /// The table shakes. The pen is in a hand and stays in charge.
+    void bumpingTheMouseWhileHovering()
+    {
+        r->hover(300, 300);
+        r->log();
+        for (int i = 1; i <= 40; ++i) {
+            r->stroke(300 + 5 * i, 300, 0);
+            r->move(500 + i % 2, 500);
+        }
+        const QStringList log = r->log();
+        QCOMPARE(presence(log), QStringList());
+        QCOMPARE(packets(log).size(), 40);
     }
 };
 
@@ -898,15 +1086,21 @@ class Random : public RigTest {
     };
 
     static constexpr int Actions = 40;
+    QStringList played;
 
     /// Returns all places where a button was pressed or a stroke went.
     QList<QPoint> play(Dice &dice)
     {
-        enum { Tap, Stroke, Click, RightClick, Barrel, Lose, LoseBarrel, EraserTap, Leave, Focus, Block, MouseLeaves, Bump, Count };
+        enum { Tap, Stroke, Click, RightClick, Barrel, Lose, LoseBarrel, EraserTap, Leave, Focus, Block, MouseLeaves, Bump, Rest, Parked, Count };
+        static constexpr const char *Names[] = {"tap", "stroke", "click", "right click", "barrel", "lose", "lose barrel", "eraser tap",
+                                                "leave", "focus", "block", "mouse leaves", "bump", "rest", "parked"};
         QList<QPoint> places;
+        played.clear();
         for (int step = 0; step < Actions; ++step) {
             const int action = dice.below(Count), x = 120 + dice.below(760), y = 120 + dice.below(560);
-            places += {x, y};
+            played += QString("%1 %2 %3").arg(Names[action]).arg(x).arg(y);
+            if (action != Rest && action != Parked) // The pen only hovers there. No click may go to it.
+                places += {x, y};
             switch (action) {
             case Tap:
             case EraserTap: {
@@ -963,6 +1157,27 @@ class Random : public RigTest {
                 r->tap(x, y);
                 r->send({QString("ptr enter %1 %2").arg(x).arg(y)});
                 break;
+            case Rest:
+            case Parked: {
+                const QPoint mouse(120 + dice.below(760), 120 + dice.below(560));
+                const QString motion = QString("ptr motion %1 %2").arg(mouse.x()).arg(mouse.y());
+                const QString press = QString("ptr button %1 1").arg(rig::Left), release = QString("ptr button %1 0").arg(rig::Left);
+                places += mouse;
+                r->lift(); // An earlier step can have left it down.
+                if (action == Rest) {
+                    r->hover(x, y);
+                    r->rest(x, y);
+                    r->rest(x, y, {motion, "", press, "", release}, 8);
+                } else {
+                    r->send({motion});
+                    r->hover(x, y);
+                    r->leave();
+                    r->send({press});
+                    QTest::qWait(dice.below(20));
+                    r->send({release});
+                }
+                break;
+            }
             }
         }
         return places;
@@ -977,8 +1192,10 @@ class Random : public RigTest {
 
     void finish() override
     {
-        if (QTest::currentTestFailed())
-            RigTest::finish();
+        if (!QTest::currentTestFailed())
+            return;
+        qInfo("The session was:\n%s", qUtf8Printable(played.join('\n')));
+        RigTest::finish();
     }
 
 private slots:
@@ -1024,6 +1241,12 @@ private slots:
             QVERIFY(presses <= Actions);
             QCOMPARE(presses, actions(log).count(release));
         }
+        // The application always knows whether the pen is there.
+        const QStringList pen = presence(log);
+        QVERIFY(!pen.contains("packet without a pen"));
+        for (int i = 1; i < pen.size(); ++i)
+            QVERIFY(pen[i] != pen[i - 1]);
+
         // Wine drops the newest packets while the queue is full and says so in the next one. A blocked
         // application can lose the end of a stroke this way. The next stroke shows that this does not last.
         QVERIFY(!packets(log).isEmpty());
@@ -1050,6 +1273,7 @@ int main(int argc, char **argv)
         wanted.clear();
 
     Ordinary ordinary;
+    Switching switching;
     LostRelease lostRelease;
     StuckMouse stuckMouse;
     Windows windows;
@@ -1060,7 +1284,7 @@ int main(int argc, char **argv)
     Random random;
     int failed = 0;
     bool known = false;
-    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &lostRelease, &stuckMouse, &windows, &busy, &eraser,
+    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &switching, &lostRelease, &stuckMouse, &windows, &busy, &eraser,
                                                           &originalPath, &launcher, &random}) {
         const QMetaObject *type = test->metaObject();
         const bool isClass = wanted == QLatin1String(type->className());

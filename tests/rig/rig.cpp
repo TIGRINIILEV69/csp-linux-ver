@@ -254,6 +254,16 @@ void Rig::sideButton(bool down)
     send({QString("pen button %1 %2").arg(SideButton).arg(int(down)), "pen frame"});
 }
 
+void Rig::rest(int x, int y, const QStringList &others, int reports)
+{
+    for (int i = 0; i < qMax(reports, int(others.size())); ++i) {
+        send({QString("pen motion %1 %2").arg(x + i % 3).arg(y + i % 2), "pen frame"});
+        QTest::qWait(4);
+        if (!others.value(i).isEmpty())
+            send({others[i]});
+    }
+}
+
 void Rig::move(int x, int y)
 {
     send({QString("ptr motion %1 %2").arg(x).arg(y)});

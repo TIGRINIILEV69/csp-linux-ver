@@ -180,11 +180,13 @@ void patch(const QString &source)
     const QString moving = "    if (!XQueryPointer( display, root_window, &root, &child, &rootX, &rootY, &x, &y, &xstate )) break;";
     const QString moved = "    pt = map_event_coords( hwnd, event->window, event->root, root, pt );\n"
                           "    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE, 0, time, NULL );";
+    const QString cursor = "        *pos = root_to_virtual_screen( winX, winY );";
     std::vector<Change> mouse{
         shared,
         {sent, sent + "\n\n#include \"wintab_click.h\""},
         {opcode, opcode + "\n    if (bridge_xi2_event( event )) return TRUE;"},
-        {moved, "    bridge_pointer_moved( root );\n" + moved, 2},
+        {moved, "    if (bridge_pointer_moved( root, event->time )) return TRUE;\n" + moved, 2},
+        {cursor, "        POINT at = bridge_cursor( winX, winY );\n        *pos = root_to_virtual_screen( at.x, at.y );"},
         // Without this a lost release keeps an interactive move running forever.
         {moving, moving + "\n        xstate &= ~(bridge_lost_buttons() << 8);"},
         // XCloseDevice drops the client's tablet event selections as well (Wine bug 60550).
@@ -202,6 +204,7 @@ void patch(const QString &source)
     const QString button = "static BOOL button_event( HWND hwnd, XEvent *event )";
     const QString key = "static BOOL key_event( HWND hwnd, XEvent *event )";
     const QString pressure = "    gMsgPacket.pkNormalPressure = motion->axis_data[2];";
+    const QString proximity = "static BOOL proximity_event( HWND hwnd, XEvent *event )";
     edit(driver + "wintab.c", {
         {xinput, xinput + "\n#include \"wintab_shared.h\"\n#include \"wintab_stats.h\"\n#include \"wintab_device.h\""},
         // Report the same zero-based tip in WTInfo as in the XI2 packets.
@@ -217,7 +220,14 @@ void patch(const QString &source)
         // The XI2 path knows the button state. The original path asks the X server.
         {button, "static BOOL tablet_button( HWND hwnd, XEvent *event, BOOL query_state )"},
         {key, button + "\n{\n    return tablet_button(hwnd, event, TRUE);\n}\n\n" + key},
-        {attach, "#include \"wintab_xi2.h\"\n\n" + attach},
+        // The pens of Xwayland have no proximity events. The XI2 path knows when a pen comes and leaves.
+        {proximity, "static BOOL tablet_proximity( HWND hwnd, XEvent *event, BOOL entering )"},
+        {"(event->type==proximity_out_type)?TPS_PROXIMITY:0;", "entering ? 0 : TPS_PROXIMITY;"},
+        {"MAKELPARAM((event->type == proximity_in_type),\n"
+         "                     (event->type == proximity_in_type) || (event->type == proximity_out_type));",
+         "MAKELPARAM(entering, TRUE);"},
+        {attach, proximity + "\n{\n    return tablet_proximity(hwnd, event, event->type == proximity_in_type);\n}\n\n"
+                             "#include \"wintab_xi2.h\"\n\n" + attach},
         {"    case NtUserWintabAttach:", "    case NtUserWintabAttach:\n"
          "        pthread_once(&bridge_once, bridge_prepare);\n        bridge_count(COUNT_ATTACH);"},
         {"    case NtUserWintabPacket:", "    case NtUserWintabPacket:\n        bridge_count(COUNT_READ);"},

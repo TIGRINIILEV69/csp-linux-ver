@@ -43,7 +43,7 @@ It does not touch the desktop session. The compositor has a private runtime fold
 
 ```sh
 build/csp-bridge pen-fix
-export BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r8-*/bin/wine)
+export BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r9-*/bin/wine)
 ctest --test-dir build --label-regex rig --parallel 6 --output-on-failure
 ```
 
@@ -55,29 +55,51 @@ ctest --test-dir build --label-regex rig --parallel 6 --output-on-failure
 | `BRIDGE_RIG_SEEDS`, `BRIDGE_RIG_FIRST_SEED` | Number of random sessions, 3 by default, and where to start |
 | `BRIDGE_RIG_LOG` | Print the diagnostics log of the launcher test |
 
-A random session plays 40 actions: taps, strokes, clicks, lost releases, focus changes and pauses. It then checks that no click was invented or moved, that every press ended and that both devices still work.
+A random session plays 40 actions: taps, strokes, clicks, lost releases, focus changes, pauses, and mouse clicks beside a resting pen or right after it. It then checks that no click was invented or moved, that every press ended, that packets came only while the pen was announced and that both devices still work. If one fails, the test prints the actions.
 
-### Results for 0.2.0
+### Results for 0.2.1
 
 Wine 11.23 from the Arch package, Xwayland 26.1.0, CachyOS, December 2026.
 
-| | Revision 6 | Revision 7 | Revision 8 |
-| --- | --- | --- | --- |
-| `Ordinary`: taking turns, strokes, side button, light touch, popups | 6 of 7 | 6 of 7 | 7 of 7 |
-| `LostRelease`: the pen's release never arrives | 1 of 11 | 11 of 11 | 11 of 11 |
-| `StuckMouse`: the mouse's release never arrives | 0 of 2 | 2 of 2 | 2 of 2 |
-| `Windows`: palettes, other applications, several contexts | 2 of 6 | 6 of 6 | 6 of 6 |
-| `Busy`: input while the application is blocked | 2 of 2 | 2 of 2 | 2 of 2 |
-| `Eraser` | 0 of 4 | 4 of 4 | 4 of 4 |
-| `OriginalPath`: the workaround turned off | 1 of 1 | 1 of 1 | 1 of 1 |
-| `Launcher`: Bridge, driver and diagnostics together | not applicable | not applicable | 1 of 1 |
-| Random sessions with strict checks | 5 of 48 | 468 of 480 | 960 of 960 |
+| | Revision 6 | Revision 7 | Revision 8 | Revision 9 |
+| --- | --- | --- | --- | --- |
+| `Ordinary`: taking turns, strokes, side button, light touch, popups | 6 of 7 | 6 of 7 | 7 of 7 | 7 of 7 |
+| `Switching`: from the pen to the mouse and back | | | 2 of 9 | 9 of 9 |
+| `LostRelease`: the pen's release never arrives | 1 of 11 | 11 of 11 | 11 of 11 | 11 of 11 |
+| `StuckMouse`: the mouse's release never arrives | 0 of 2 | 2 of 2 | 2 of 2 | 2 of 2 |
+| `Windows`: palettes, other applications, several contexts | 2 of 6 | 6 of 6 | 6 of 6 | 6 of 6 |
+| `Busy`: input while the application is blocked | 2 of 2 | 2 of 2 | 2 of 2 | 2 of 2 |
+| `Eraser` | 0 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| `OriginalPath`: the workaround turned off | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 |
+| `Launcher`: Bridge, driver and diagnostics together | not applicable | not applicable | 1 of 1 | 1 of 1 |
+| Random sessions with strict checks, before 0.2.1 | 5 of 48 | 468 of 480 | 960 of 960 | |
+| The same with the resting pen and clicks right after the pen | | | | 600 of 600 |
 
 The launcher test needs the revision that belongs to the launcher.
 
+### Real KWin
+
+The same situations were played in KWin 6.8.4 with rootless Xwayland 26.1, which is what a KDE desktop uses. It ran headless with software rendering, and a small KWin plugin stood in for the mouse and the tablet. The setup is not part of this repository, because it needs KWin's own headers.
+
+| Random sessions in KWin | Revision 8 | Revision 9 |
+| --- | --- | --- |
+| Default settings | 0 of 50 | 200 of 200 |
+| With `SyncWithMouse=true` | | 100 of 100 |
+
+### Delay
+
+Time from the input device to the application's message, measured in that KWin session. The two drivers and Wine without the workaround differ less than two runs of the same driver.
+
+| | Revision 8 | Revision 9 |
+| --- | --- | --- |
+| Mouse movement, median | 0.4 to 0.7 ms | 0.4 to 0.7 ms |
+| Mouse press or release, median | 0.5 to 0.9 ms | 0.5 to 0.9 ms |
+| Pen stroke, median | 0.4 to 0.7 ms | 0.5 to 0.7 ms |
+| Pen stroke at 1000 reports a second, median and 99th percentile | 0.2 and 0.8 ms | 0.2 and 1.0 ms |
+
 ### Limits
 
-- Xwayland runs with one root window here. Desktops run it without one. The device code is the same, window focus is not.
+- In the simulated pen display Xwayland runs with one root window. Desktops run it without one. The device code is the same, window focus is not. The KWin sessions above cover that case.
 - The order of events follows the source code of KWin and Mutter. A compositor can behave differently on a real tablet.
 - Wine's Wintab queue holds a limited number of packets. If an application is blocked during a stroke, the newest packets are lost. The random sessions accept that if Wine reports it, and check that the next stroke is complete.
 - The application is not Paint. How Paint reacts to the corrected events needs the checklist.
@@ -96,5 +118,7 @@ Update the pen fix, turn on **Installation → Start diagnostics** and open Pain
 8. Turn the pen over if it has an eraser.
 9. Keep a reference image from another application on top of the canvas and tap it. Nothing may appear below it.
 10. Drag a slider with a very light touch.
+11. Draw with the pen and lay it down on the tablet. Use the mouse on menus, on palettes and for a stroke on the canvas. Then pick the pen up and draw.
+12. Draw with the pen, take it away and click with the mouse without moving it. The click belongs where the mouse cursor is.
 
-If something fails, note the time, the step, the desktop (KDE or GNOME, and its version) and the tablet model. Send `paint.log`. It contains no positions, names or pictures. In the lines near that time, `lost_release` and `mouse_recovered` show whether the new code was involved. To compare with the original input path, start Paint with `CSP_BRIDGE_XI2=0 ~/.local/share/csp-bridge/csp-bridge paint`.
+If something fails, note the time, the step, the desktop (KDE or GNOME, and its version) and the tablet model. Send `paint.log`. It contains no positions, names or pictures. In the lines near that time, `lost_release`, `mouse_recovered`, `mouse_placed`, `pen_in` and `pen_out` show whether the new code was involved. To compare with the original input path, start Paint with `CSP_BRIDGE_XI2=0 ~/.local/share/csp-bridge/csp-bridge paint`.

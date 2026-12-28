@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1
+
+Pen driver revision 9. Run `./install`, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge.
+
+This fixes going back to the mouse after using the pen. Each case was reproduced with revision 8. The first three appeared in the simulated pen display and in a headless KWin 6.8.4 with a virtual pen, the last one with the scripted X server.
+
+| Before | Now | Test |
+| --- | --- | --- |
+| Paint never heard that the pen had left. Xwayland does not say so. An application can then keep waiting for the pen while the mouse is used | The driver sends the Wintab message for a pen that comes or leaves (`WT_PROXIMITY`), at the latest before the first mouse movement | `applicationHearsThatThePenLeft`, `mouseMovesAfterASilentPen`, `penTurnedOver` |
+| A pen lying on the tablet reports small movements. Each one took the pointer away from the mouse. Mouse clicks landed at the pen, a click on a palette hit the canvas, and mouse strokes jumped to the pen | While the mouse is in use, the pen counts again when it touches, when a side button is pressed, or when it moves about 15 pixels | `penRestsOnTheTabletWhileTheMouseWorks`, `penIsPickedUpAgain` |
+| A mouse click right after the pen, without moving the mouse, landed where the pen had been | It lands at the mouse. The wheel and the cursor position that Paint asks for are corrected as well | `clickWithoutMovingTheMouse`, `clickInAnotherApplicationWithoutMoving` |
+| Holding a side button with a still hand could release it, on tablets without tilt that report the distance | The button stays pressed | `side_button_without_tilt` |
+
+The new code adds no measurable delay. See [docs/TESTING.md](docs/TESTING.md#delay).
+
+`paint.log` has the new counters `pen_in`, `pen_out` and `mouse_placed`.
+
 ## 0.2.0
 
 CSP Bridge is now a C++ program instead of a Python archive. Run `./install` to update. It keeps installations, backups, settings, logs and the pen driver. The pen driver is still revision 8. If you skipped 0.1.7, also select **Drawing tablet → Update pen fix**.

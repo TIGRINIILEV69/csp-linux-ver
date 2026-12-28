@@ -63,6 +63,7 @@ constexpr char MouseSource[] = R"(#include "x11drv.h"
     pt = map_event_coords( hwnd, event->window, event->root, root, pt );
     send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE, 0, time, NULL );
     if (event->extension != xinput2_opcode) return FALSE;
+        *pos = root_to_virtual_screen( winX, winY );
 )";
 constexpr char WintabSource[] = R"(#include "x11drv.h"
 #include <X11/extensions/XInput.h>
@@ -73,6 +74,10 @@ static BOOL button_event( HWND hwnd, XEvent *event )
     set_button_state(curnum, button->deviceid);
 static BOOL key_event( HWND hwnd, XEvent *event )
     gMsgPacket.pkNormalPressure = motion->axis_data[2];
+static BOOL proximity_event( HWND hwnd, XEvent *event )
+    gMsgPacket.pkStatus |= (event->type==proximity_out_type)?TPS_PROXIMITY:0;
+    proximity_info = MAKELPARAM((event->type == proximity_in_type),
+                     (event->type == proximity_in_type) || (event->type == proximity_out_type));
 static BOOL tablet_attach_queue( HWND owner )
             pXSelectExtensionEvent(data->display, win, event_list, event_number);
         }
@@ -165,7 +170,7 @@ private slots:
         for (const QString &name : Tracked)
             sandbox->write("usr/" + name, name.toUtf8(), 0755);
         QCOMPARE(tag(), "4db3cc906c41e5568fb3"); // From wintab.destination() with the same files.
-        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r8-4db3cc906c41e5568fb3"));
+        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r9-4db3cc906c41e5568fb3"));
         for (const QString &name : Tracked) {
             sandbox->write("usr/" + name, "changed", 0755);
             QVERIFY2(!pendriver::destination().isEmpty() && !pendriver::destination().endsWith("4db3cc906c41e5568fb3"), qPrintable(name));
@@ -399,7 +404,8 @@ private slots:
         QCOMPARE(text(folder + "event.c"), QString(EventSource).replace("drv.h\"", "drv.h\"\n#include \"wintab_shared.h\"")
                                                + "    if (count) bridge_batch_end();\n");
         const QString mouse = text(folder + "mouse.c"), wintab = text(folder + "wintab.c");
-        QCOMPARE(mouse.count("    bridge_pointer_moved( root );\n    pt = map_event_coords("), 2);
+        QCOMPARE(mouse.count("    if (bridge_pointer_moved( root, event->time )) return TRUE;\n    pt = map_event_coords("), 2);
+        COMPARE_PART(mouse, "        POINT at = bridge_cursor( winX, winY );\n        *pos = root_to_virtual_screen( at.x, at.y );");
         QCOMPARE(mouse.count("XFree( device );"), 2);
         QVERIFY(!mouse.contains("XCloseDevice"));
         COMPARE_PART(mouse, "(LPARAM)raw );\n}\n\n#include \"wintab_click.h\"");
@@ -416,6 +422,9 @@ private slots:
         COMPARE_PART(wintab, "cursor.BUTTONMAP[i] = bridge_is_pen(target) ? i : map[i];");
         COMPARE_PART(wintab, "XFree(device);\n    if (!state) return;");
         COMPARE_PART(wintab, "    return tablet_button(hwnd, event, TRUE);\n}\n\nstatic BOOL key_event(");
+        COMPARE_PART(wintab, "static BOOL tablet_proximity( HWND hwnd, XEvent *event, BOOL entering )\n"
+                             "    gMsgPacket.pkStatus |= entering ? 0 : TPS_PROXIMITY;\n    proximity_info = MAKELPARAM(entering, TRUE);\n");
+        COMPARE_PART(wintab, "    return tablet_proximity(hwnd, event, event->type == proximity_in_type);\n}\n\n#include \"wintab_xi2.h\"");
         COMPARE_PART(wintab, "#include \"wintab_xi2.h\"\n\nstatic BOOL tablet_attach_queue(");
         COMPARE_PART(wintab, "if (!bridge_select_pen(data->display, target, owner, cur_loop))\n                pXSelectExtensionEvent(");
         COMPARE_PART(wintab,
@@ -447,7 +456,7 @@ private slots:
             QStringList lines = before.split('\n');
             const QStringList kept = after.split('\n');
             lines.removeIf([&](const QString &line) { return kept.contains(line); });
-            QVERIFY2(lines.size() <= 4, qUtf8Printable(file + ": " + lines.join('\n')));
+            QVERIFY2(lines.size() <= 7, qUtf8Printable(file + ": " + lines.join('\n')));
         }
         COMPARE_PART(text("wine" + driver + "event.c"), "bridge_batch_end");
         COMPARE_PART(problem([&] { pendriver::patch(sandbox->path("wine")); }), "Unexpected Wine source");

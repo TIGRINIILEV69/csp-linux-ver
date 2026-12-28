@@ -5,6 +5,9 @@
 //   down|up|rdown|rup WINDOW X Y        ordinary pointer messages
 //   move WINDOW X Y KEYS                KEYS is the MK_ state of WM_MOUSEMOVE
 //   packet WINDOW BUTTONS PRESSURE X Y CURSOR STATUS     Wintab packets
+//   pen in|out WINDOW                   Wintab says that the pen came or left
+//   wheel WINDOW X Y STEPS
+//   cursor X Y                          answers "cursor"
 //
 // Built with wineg++, and as a real Windows program for the launcher test. The
 // second kind has no C++ standard library, so this uses the C one.
@@ -100,6 +103,10 @@ void run(const char *line)
         pollKeys(milliseconds);
     } else if (sscanf(line, "block %d", &milliseconds) == 1) {
         Sleep(DWORD(milliseconds));
+    } else if (startsWith(line, "cursor")) {
+        POINT p;
+        GetCursorPos(&p);
+        printf("cursor %d %d\n", int(p.x), int(p.y));
     } else if (startsWith(line, "state")) {
         printf("state left=%d right=%d foreground=%s\n", GetKeyState(VK_LBUTTON) < 0, GetKeyState(VK_RBUTTON) < 0,
                nameOf(GetForegroundWindow()));
@@ -145,6 +152,9 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
         ClientToScreen(window, &p);
         printf("move %s %d %d %d\n", nameOf(window), int(p.x), int(p.y), int(wParam & (MK_LBUTTON | MK_RBUTTON)));
         return 0;
+    case WM_MOUSEWHEEL:
+        printf("wheel %s %d %d %d\n", nameOf(window), int(p.x), int(p.y), short(HIWORD(wParam)) / WHEEL_DELTA);
+        return 0;
     case WM_APP: {
         char *line = reinterpret_cast<char *>(lParam);
         run(line);
@@ -158,6 +168,10 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
                    int(packet.pkX), int(packet.pkY), unsigned(packet.pkCursor), unsigned(packet.pkStatus));
         return 0;
     }
+    case WT_PROXIMITY:
+        // The low word tells whether the pen enters the context, the high word whether the tablet sees it.
+        printf("pen %s %s\n", LOWORD(lParam) ? "in" : "out", nameOf(window));
+        return 0;
     case WM_DESTROY:
         if (window == canvas)
             PostQuitMessage(0);

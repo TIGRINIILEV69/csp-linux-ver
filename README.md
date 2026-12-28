@@ -52,6 +52,8 @@ Revision 7 fixes switching between the pen and the mouse. When a pen that touche
 
 Revision 8 fixes three rarer cases that long random tests found in revision 7. Bridge pairs two reports of each click, and it overlooked a pair if Xwayland stamped the second one a millisecond later or Wine handled them in two steps. A release that got lost afterwards was then not noticed. A mouse press made while the pen was drawing could also send a release without a press.
 
+Revision 9 fixes going back to the mouse after using the pen. KDE and GNOME show a cursor for each device, but Xwayland has one pointer for both and never says that the pen has left. The driver now tells Paint when the pen comes and leaves. A pen that lies on the tablet no longer pulls the pointer away from the mouse, and mouse clicks land at the mouse even if the pen was used last. The pen takes over again when it touches the tablet, when you press its side button or when it moves about 15 pixels.
+
 To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 csp-bridge paint`.
 
 On a matching x86-64 Arch layout with the regular Wine 11.23 package, choose **Drawing tablet → Enable pen fix** or run `csp-bridge pen-fix`. This compiles the X11 driver from the SHA-256 checked [Wine 11.23 source](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz). The build uses GCC, make, bison, flex, tar, binutils and X11, Xi with XInput2 headers, XRandR, OpenGL and Vulkan development libraries. Allow at least 1 GiB of temporary disk space. The build steps are in `src/core/pendriver.cpp`. Wine Staging is not supported because it changes the same files. No compiled Wine components are distributed with Bridge.
@@ -78,12 +80,14 @@ When a problem occurs, note its approximate time. Try a short stroke on a blank 
 | `recovered_down`, `recovered_up` | Clicks supplied by the pen fallback in revision 5. A rise during a drop in ordinary pointer events means the fallback ran. |
 | `lost_release` | Pen releases that never arrived and were completed by revision 7. |
 | `mouse_recovered` | Mouse clicks that Xwayland held back because of a lost pen release. Available from revision 7. |
+| `pen_in`, `pen_out` | How often Paint was told that the pen came to its window or left. Available from revision 9. |
+| `mouse_placed` | Mouse clicks that Xwayland reported at the pen and that were moved to the mouse. Available from revision 9. |
 | `other_window_pressure` | Pressure on another foreground window on Paint’s UI thread, such as a menu. Revision 6 reports `other_window_input` when these samples account for the interval’s pressure and Wintab received none. |
 | `VmRSS`, `Threads` | Paint's resident memory in KiB and number of threads. |
 
 Repeated `pressure_missing_in_wine` entries mean Linux reports pressure while Wine reports none. The XInput2 path pauses Wintab delivery while a separate menu or dialog has focus, so test on the canvas. Compare several intervals because the observer and the driver can count a sample on different sides of an interval boundary. A `window_timeout` indicates that Paint did not answer a check within 700 ms. This can occur during startup as well as during a stall.
 
-The additional Wine counters require the revised private Wine 11.23 driver. Select **Drawing tablet → Update pen fix** if offered, then start Paint again from Bridge with diagnostics enabled. A live session using the previous driver can still log input and response times. A small, temporary file holds up to thirteen integer counters for the running driver. On stopping diagnostics, the observer removes that file. Restart Paint to resume those driver counters after stopping.
+The additional Wine counters require the revised private Wine 11.23 driver. Select **Drawing tablet → Update pen fix** if offered, then start Paint again from Bridge with diagnostics enabled. A live session using the previous driver can still log input and response times. A small, temporary file holds up to sixteen integer counters for the running driver. On stopping diagnostics, the observer removes that file. Restart Paint to resume those driver counters after stopping.
 
 ## Local files, backups and repair
 

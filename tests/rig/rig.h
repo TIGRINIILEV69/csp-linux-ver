@@ -91,6 +91,8 @@ public:
     void leave(const QString &tool = "pen");
     void tap(int x, int y, const QString &tool = "pen");
     void sideButton(bool down);
+    /// The pen lies on the tablet at this place and reports small movements, while the other commands run in between.
+    void rest(int x, int y, const QStringList &others = {}, int reports = 60);
     void move(int x, int y);
     void click(int x, int y, int button = Left);
 

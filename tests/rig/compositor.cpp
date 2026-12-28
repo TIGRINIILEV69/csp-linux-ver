@@ -5,13 +5,14 @@
 // map one to one onto protocol events, so a test can replay the exact sequence
 // a desktop compositor sends, including the ones that omit a release.
 //
-//   ptr enter X Y | ptr leave | ptr motion X Y | ptr button CODE 0|1
+//   ptr enter X Y | ptr leave | ptr motion X Y | ptr button CODE 0|1 | ptr wheel STEPS
 //   pen in | out | motion X Y | pressure N | tilt X Y | down | up
 //       | button CODE 0|1 | frame          (same for "eraser")
 //   sleep MS | quit
 //
 // Several commands can share a line, separated by ";". They are then flushed
 // together. Every line is answered with "ok" or "error".
+#include "relative-pointer-protocol.h"
 #include "tablet-protocol.h"
 #include "xdg-shell-protocol.h"
 
@@ -38,7 +39,8 @@ struct Tool {
 };
 
 wl_display *display;
-wl_resource *mainSurface, *pointer, *tablet;
+wl_resource *mainSurface, *pointer, *relativePointer, *tablet;
+wl_fixed_t pointerX, pointerY;
 Tool tools[] = {{"pen", ZWP_TABLET_TOOL_V2_TYPE_PEN, nullptr}, {"eraser", ZWP_TABLET_TOOL_V2_TYPE_ERASER, nullptr}};
 
 uint32_t now()
@@ -173,6 +175,16 @@ void getPointer(wl_client *client, wl_resource *seat, uint32_t id)
     pointer = create(client, wl_pointer_interface, wl_resource_get_version(seat), id, &pointerRequests);
 }
 
+const struct zwp_relative_pointer_v1_interface relativePointerRequests = {destroy};
+
+/// Every desktop has this. Xwayland then uses another device for the mouse.
+void getRelativePointer(wl_client *client, wl_resource *manager, uint32_t id, wl_resource *)
+{
+    relativePointer = create(client, zwp_relative_pointer_v1_interface, wl_resource_get_version(manager), id, &relativePointerRequests);
+}
+
+const struct zwp_relative_pointer_manager_v1_interface relativeManagerRequests = {destroy, getRelativePointer};
+
 const struct wl_seat_interface seatRequests = {getPointer, ignore, ignore, destroy};
 
 // Tablet
@@ -236,12 +248,19 @@ bool runMouse(const std::string &what, double a, double b)
         wl_pointer_send_enter(pointer, wl_display_next_serial(display), mainSurface, x, y);
     else if (what == "leave")
         wl_pointer_send_leave(pointer, wl_display_next_serial(display), mainSurface);
-    else if (what == "motion")
+    else if (what == "motion") {
         wl_pointer_send_motion(pointer, now(), x, y);
-    else if (what == "button")
+        if (relativePointer)
+            zwp_relative_pointer_v1_send_relative_motion(relativePointer, 0, now() * 1000, x - pointerX, y - pointerY, x - pointerX, y - pointerY);
+    } else if (what == "button")
         wl_pointer_send_button(pointer, wl_display_next_serial(display), now(), uint32_t(a), uint32_t(b));
+    else if (what == "wheel")
+        wl_pointer_send_axis(pointer, now(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double(15 * a)),
+            wl_pointer_send_axis_discrete(pointer, WL_POINTER_AXIS_VERTICAL_SCROLL, int32_t(a));
     else
         return false;
+    if (what == "enter" || what == "motion")
+        pointerX = x, pointerY = y;
     if (wl_resource_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION)
         wl_pointer_send_frame(pointer);
     return true;
@@ -328,6 +347,8 @@ int main(int argc, char **argv)
     wl_global_create(display, &wl_output_interface, 2, nullptr, bindOutput);
     wl_global_create(display, &xdg_wm_base_interface, 1, nullptr, bind<xdg_wm_base_interface, shellRequests>);
     wl_global_create(display, &wl_seat_interface, 5, nullptr, bindSeat);
+    wl_global_create(display, &zwp_relative_pointer_manager_v1_interface, 1, nullptr,
+                     bind<zwp_relative_pointer_manager_v1_interface, relativeManagerRequests>);
     wl_global_create(display, &zwp_tablet_manager_v2_interface, 1, nullptr,
                      bind<zwp_tablet_manager_v2_interface, tabletManagerRequests>);
     wl_event_loop_add_fd(wl_display_get_event_loop(display), 0, WL_EVENT_READABLE, readCommands, nullptr);

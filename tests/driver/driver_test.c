@@ -22,9 +22,10 @@ typedef struct {int x, y;} POINT;
 #define TRUE 1
 #define FALSE 0
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
-enum {LEFTDOWN = 2, LEFTUP = 4, RIGHTDOWN = 8, RIGHTUP = 16, MIDDLEDOWN = 32, MIDDLEUP = 64};
+enum {LEFTDOWN = 2, LEFTUP = 4, RIGHTDOWN = 8, RIGHTUP = 16, MIDDLEDOWN = 32, MIDDLEUP = 64, WHEEL = 2048};
 #define MOUSEEVENTF_ABSOLUTE 32768
-static const UINT button_down_flags[] = {LEFTDOWN, MIDDLEDOWN, RIGHTDOWN}, button_up_flags[] = {LEFTUP, MIDDLEUP, RIGHTUP};
+static const UINT button_down_flags[] = {LEFTDOWN, MIDDLEDOWN, RIGHTDOWN, WHEEL, WHEEL}, button_up_flags[] = {LEFTUP, MIDDLEUP, RIGHTUP};
+static const UINT button_down_data[] = {0, 0, 0, 120, -120};
 struct x11drv_win_data {int unused;};
 static struct x11drv_thread_data {Display *display; Window clip_window; int xinput2_pointer;} thread = {NULL, 0, 2};
 static struct x11drv_thread_data *x11drv_thread_data(void) {return &thread;}
@@ -82,6 +83,25 @@ Bool XQueryPointer(Display *d, Window w, Window *r, Window *c, int *x, int *y, i
     return True;
 }
 int XUngrabPointer(Display *d, Time t) {return ++ungrabbed;}
+/* The mouse device knows where the mouse is, even while the pointer follows a pen. */
+#define RELATIVE_MOUSE 7
+static int mouse_x, mouse_y;
+static XIDeviceInfo *pXIQueryDevice(Display *d, int id, int *count) {
+    static XIValuatorClassInfo axis[2];
+    static XIAnyClassInfo *classes[] = {(XIAnyClassInfo *)&axis[0], (XIAnyClassInfo *)&axis[1]};
+    static XIDeviceInfo info = {.num_classes = 2, .classes = classes};
+    ++round_trips;
+    *count = 1;
+    info.name = id == RELATIVE_MOUSE ? "xwayland-relative-pointer:11" : "Virtual core XTEST pointer";
+    for (int i = 0; i < 2; ++i)
+        axis[i] = (XIValuatorClassInfo){.type = XIValuatorClass, .number = i, .value = i ? mouse_y : mouse_x};
+    return &info;
+}
+static void pXIFreeDeviceInfo(XIDeviceInfo *info) {}
+static XEvent waiting = {.type = KeyPress};    /* in the queue */
+Bool XCheckIfEvent(Display *d, XEvent *event, Bool (*wanted)(Display *, XEvent *, XPointer), XPointer arg) {
+    return wanted(d, &waiting, arg);
+}
 static int selections;
 Status XISelectEvents(Display *d, Window w, XIEventMask *masks, int count) {selections += count; return Success;}
 static void *xinput_handle;
@@ -89,7 +109,7 @@ static void *xinput_handle;
 /* What the application receives, as text: "D42@300,400 " */
 static char out[1 << 20], packets_out[1 << 20];
 static void send_mouse_input(HWND h, POINT pos, UINT flags, UINT data, UINT time, void *raw) {
-    static const char *names[] = {[LEFTDOWN] = "D", [LEFTUP] = "U", [RIGHTDOWN] = "RD", [RIGHTUP] = "RU"};
+    static const char *names[] = {[LEFTDOWN] = "D", [LEFTUP] = "U", [RIGHTDOWN] = "RD", [RIGHTUP] = "RU", [WHEEL] = "W"};
     char *end = out + strlen(out);
     if (flags & MOUSEEVENTF_ABSOLUTE) sprintf(end, "%s%d@%d,%d ", names[flags & 0xfff], h, pos.x, pos.y);
     else sprintf(end, "%s%d ", names[flags], h);
@@ -110,6 +130,14 @@ static BOOL tablet_button(HWND h, XEvent *e, BOOL query) {
     assert(b->axes_count == 6 && !query);
     sprintf(packets_out + strlen(packets_out), "%c%d:%x/%d ", e->type == button_press_type ? 'p' : 'r', h,
             button_state[b->deviceid == 10 ? 1 : 2], b->axis_data[2]);
+    return TRUE;
+}
+
+/* The application hears that the pen is there. Every other packet has to come in between. */
+static BOOL tablet_proximity(HWND h, XEvent *e, BOOL entering) {
+    XProximityNotifyEvent *p = (XProximityNotifyEvent *)e;
+    assert(p->axes_count == 6 && !p->axis_data[2] && !button_state[p->deviceid == 10 ? 1 : 2]);
+    sprintf(packets_out + strlen(packets_out), "%s%d%s ", entering ? "in" : "out", h, p->deviceid == 10 ? "" : "e");
     return TRUE;
 }
 
@@ -154,7 +182,7 @@ static void mouse_move(int x, int y) {
     assert(!bridge_xi2_event(&cookie));     /* Wine handles this one, too. */
     pointer_x = x;
     pointer_y = y;
-    bridge_pointer_moved((POINT){x, y});
+    assert(!bridge_pointer_moved((POINT){x, y}, now));
 }
 static void batch(int ms) {bridge_batch_end(); now += ms;}
 static void left(int device, int x, int y) {motion(device, x, y, 0, 0);}  /* proximity out */
@@ -288,7 +316,7 @@ static void contexts(void) {
     motion(STYLUS, 300, 400, 0, 12);
     foreground = PALETTE;
     motion(STYLUS, 1100, 300, 0, 12);
-    PACKETS("m42:0/0 m43:0/0 ");
+    PACKETS("in42 m42:0/0 out42 in43 m43:0/0 ");
     closed = PALETTE;
     foreground = CANVAS;
     bridge_add_owner(99);
@@ -306,7 +334,7 @@ static void stroke_keeps_its_window(void) {
     foreground = OTHER;
     motion(STYLUS, 302, 400, 9, 12);
     button(STYLUS, 1, FALSE, TRUE);
-    PACKETS("p42:1/7 m42:1/8 m42:1/9 r42:0/0 ");
+    PACKETS("in42 p42:1/7 m42:1/8 m42:1/9 r42:0/0 ");
     motion(STYLUS, 303, 400, 0, 12);
     PACKETS("");
     foreground = PALETTE;                       /* The palette itself gets no packets. */
@@ -329,10 +357,10 @@ static void lost_release(void) {
     left(STYLUS, 300, 400);
     batch(200);
     EXPECT("d42 U42 ");
-    PACKETS("m42:0/7 p42:1/7 m42:1/0 r42:0/0 ");
+    PACKETS("in42 m42:0/7 p42:1/7 m42:1/0 r42:0/0 out42 ");
     assert(ungrabbed == 1 && bridge_lost_buttons() == 1 && counts[COUNT_LOST_RELEASE] == 1);
     motion(STYLUS, 310, 400, 0, 12);            /* back, hovering */
-    PACKETS("m42:0/0 ");
+    PACKETS("in42 m42:0/0 ");
     batch(5);
     motion(STYLUS, 320, 400, 5, 12);            /* a tap the server does not announce */
     PACKETS("p42:1/5 m42:1/5 ");
@@ -556,6 +584,201 @@ static void click_hidden_by_the_pen(void) {
     button(MOUSE, 1, FALSE, TRUE);
     EXPECT("d42 u42 ");
 }
+/* The X pointer changes hands. */
+static void slave(int device) {
+    XIDeviceChangedEvent c = {.evtype = XI_DeviceChanged, .deviceid = 2, .sourceid = device, .reason = XISlaveSwitch, .time = now};
+    XGenericEventCookie cookie = {.evtype = XI_DeviceChanged, .data = &c};
+    assert(!bridge_xi2_event(&cookie));
+}
+/* A report of the pen, with its ordinary motion. Returns whether the application must not see that. */
+static BOOL hover(int x, int y) {
+    slave(STYLUS);
+    motion(STYLUS, x, y, 0, 12);
+    return bridge_pointer_moved((POINT){x, y}, now);
+}
+static BOOL relative_mouse(int x, int y) {
+    slave(RELATIVE_MOUSE);
+    pointer_x = mouse_x = x;
+    pointer_y = mouse_y = y;
+    return bridge_pointer_moved((POINT){x, y}, now);
+}
+/* A mouse button without a motion. The server reports it where the pointer is. */
+static void relative_button(int number, BOOL down) {
+    slave(RELATIVE_MOUSE);
+    assert(raw(2, RELATIVE_MOUSE, down ? XI_RawButtonPress : XI_RawButtonRelease, number, 0, NULL));
+    if (!bridge_native_click(window_at(pointer_x, pointer_y), number, down, now)) sprintf(out + strlen(out), "wrong place ");
+}
+static void presence(void) {
+    hover(300, 400);
+    batch(5);
+    PACKETS("in42 m42:0/0 ");
+    left(STYLUS, 300, 400);
+    batch(5);
+    PACKETS("m42:0/0 out42 ");
+    hover(300, 400);
+    batch(60);
+    PACKETS("in42 m42:0/0 ");
+    assert(!relative_mouse(500, 600));          /* It left without a sign. */
+    batch(5);
+    PACKETS("out42 ");
+    relative_mouse(501, 600);
+    batch(5);
+    PACKETS("");
+    assert(!hover(700, 400));                   /* back */
+    left(STYLUS, 700, 400);                     /* KWin: out and in again over another surface */
+    motion(STYLUS, 701, 400, 0, 12);
+    batch(5);
+    PACKETS("in42 m42:0/0 m42:0/0 m42:0/0 ");
+    assert(counts[COUNT_PEN_IN] == 3 && counts[COUNT_PEN_OUT] == 2);
+}
+/* An ordinary lift looks like a pen without tilt that leaves. */
+static void lift_without_tilt(void) {
+    for (int i = 0; i < 10; ++i) {
+        motion(STYLUS, 300, 400, 7, 0);
+        button(STYLUS, 1, TRUE, TRUE);
+        batch(5);
+        motion(STYLUS, 300, 400, 0, 0);
+        button(STYLUS, 1, FALSE, TRUE);
+        batch(5);
+        motion(STYLUS, 300, 400, 0, 0);
+        batch(5);
+    }
+    assert(counts[COUNT_PEN_IN] == 1 && !counts[COUNT_PEN_OUT] && !counts[COUNT_LOST_RELEASE]);
+}
+/* A pen without tilt that reports its distance. The hand is still while it holds the side button. */
+static void side_button_without_tilt(void) {
+    motion(STYLUS, 300, 400, 0, 0);
+    button(STYLUS, 3, TRUE, TRUE);
+    for (int i = 0; i < 50; ++i) {motion(STYLUS, 300, 400, 0, 0); batch(5);}
+    EXPECT("Rd42 ");
+    button(STYLUS, 3, FALSE, TRUE);
+    batch(5);
+    EXPECT("Ru42 ");
+}
+static void resting_pen(void) {
+    for (int i = 0; i < 60; ++i) {assert(!hover(300 + i % 3, 400 + i % 2)); batch(4);}
+    packets_out[0] = 0;
+    assert(!relative_mouse(1100, 300));
+    PACKETS("out42 ");
+    for (int i = 0; i < 100; ++i) {
+        assert(hover(300 + i % 3, 400 + i % 2));
+        assert(bridge_pen_aside() && bridge_cursor(300, 400).x == 1100);
+        batch(4);
+    }
+    relative_button(1, TRUE);                   /* a click on the palette */
+    batch(4);
+    assert(hover(301, 400));
+    batch(4);
+    relative_button(1, FALSE);
+    batch(4);
+    EXPECT("D43@1100,300 U43@1100,300 ");
+    assert(hover(300, 400));
+    batch(4);
+    relative_button(5, TRUE);
+    EXPECT("W43@1100,300 ");
+    batch(4);
+    relative_mouse(500, 600);                   /* a stroke with the mouse */
+    assert(!bridge_native_click(CANVAS, 1, TRUE, now));
+    assert(raw(2, RELATIVE_MOUSE, XI_RawButtonPress, 1, 0, NULL));
+    batch(4);
+    for (int i = 0; i < 100; ++i) {assert(hover(300 + 2 * i, 400)); batch(4);}
+    PACKETS("");                                /* Only a contact would count now. */
+    relative_button(1, FALSE);
+    batch(4);
+    EXPECT("U42@500,600 ");
+    for (int i = 0; i < 5; ++i) {hover(500 + 10 * i, 400); batch(4);}
+    PACKETS("in42 m42:0/0 m42:0/0 m42:0/0 m42:0/0 ");
+    assert(!bridge_pen_aside() && counts[COUNT_MOUSE_PLACED] == 1);
+}
+static void click_where_the_mouse_is(void) {
+    relative_mouse(500, 600);
+    hover(300, 400);
+    batch(500);
+    relative_button(1, TRUE);
+    ++now;
+    relative_button(1, FALSE);
+    batch(5);
+    EXPECT("D42@500,600 U42@500,600 ");
+    relative_mouse(1550, 900);                  /* over another application */
+    hover(300, 400);
+    batch(500);
+    relative_button(1, TRUE);
+    batch(5);
+    relative_button(1, FALSE);
+    batch(5);
+    relative_button(4, TRUE);
+    EXPECT("");
+    hover(300, 400);
+    batch(500);
+    relative_mouse(500, 600);
+    hover(300, 400);
+    batch(500);
+    mouse_x = 700;                              /* The application is late. The mouse has moved on. */
+    waiting.xmotion = (XMotionEvent){.type = MotionNotify, .x_root = 700, .y_root = 600};
+    relative_button(1, TRUE);
+    relative_button(1, FALSE);
+    batch(5);
+    EXPECT("D42@500,600 U42@500,600 ");
+    waiting.type = KeyPress;                    /* The mouse was over another application when it moved. */
+    mouse_x = 800;
+    batch(500);
+    relative_button(1, TRUE);
+    relative_button(1, FALSE);
+    batch(5);
+    EXPECT("D42@800,600 U42@800,600 ");
+    hover(300, 400);
+    batch(500);
+    relative_button(1, TRUE);                   /* A window came up under the X pointer. */
+    assert(bridge_pointer_moved((POINT){300, 400}, now));
+    relative_button(1, FALSE);
+    batch(5);
+    EXPECT("D42@800,600 U42@800,600 ");
+    hover(300, 400);
+    batch(500);
+    slave(4);                                   /* A program made this click. It is where the pointer is. */
+    assert(raw(2, 4, XI_RawButtonPress, 1, 0, NULL));
+    assert(!bridge_native_click(CANVAS, 1, TRUE, now));
+}
+static void mouse_button_while_drawing(void) {
+    relative_mouse(500, 600);
+    hover(300, 400);
+    motion(STYLUS, 300, 400, 7, 12);
+    button(STYLUS, 1, TRUE, TRUE);
+    EXPECT("d42 ");
+    for (int i = 0; i < 20; ++i) {
+        slave(STYLUS);
+        motion(STYLUS, 301 + i, 400, 7, 12);
+        slave(RELATIVE_MOUSE);
+        assert(raw(2, RELATIVE_MOUSE, i & 1 ? XI_RawButtonRelease : XI_RawButtonPress, 1, 0, NULL));
+        batch(4);                               /* The server says nothing, because the pen holds the button. */
+    }
+    slave(STYLUS);
+    button(STYLUS, 1, FALSE, TRUE);
+    batch(5);
+    EXPECT("u42 ");
+    batch(500);
+    relative_button(1, TRUE);
+    relative_button(1, FALSE);
+    batch(5);
+    EXPECT("D42@500,600 U42@500,600 ");
+    hover(300, 400);
+    button(STYLUS, 3, TRUE, TRUE);              /* Holding the side button is not drawing. */
+    batch(5);
+    relative_button(1, TRUE);
+    hover(301, 400);
+    relative_button(1, FALSE);
+    batch(5);
+    EXPECT("Rd42 D42@500,600 U42@500,600 ");
+}
+static void hovering_while_the_table_shakes(void) {
+    hover(300, 400);
+    for (int i = 1; i <= 200; ++i) {
+        assert(!hover(300 + 5 * i, 400));
+        relative_mouse(500 + i % 2, 600);
+        batch(4);
+    }
+    assert(counts[COUNT_PEN_IN] == 1 && !counts[COUNT_PEN_OUT]);
+}
 static void eraser_and_pen(void) {
     motion(STYLUS, 300, 400, 7, 12);
     button(STYLUS, 1, TRUE, TRUE);
@@ -570,7 +793,7 @@ static void eraser_and_pen(void) {
     button(STYLUS, 1, FALSE, TRUE);
     batch(5);
     EXPECT("");
-    PACKETS("m42:0/7 p42:1/7 m42:0/6 r42:0/0 p42:1/6 r42:0/0 ");
+    PACKETS("in42 m42:0/7 p42:1/7 r42:0/0 out42 in42e m42:0/6 p42:1/6 r42:0/0 ");
 }
 static void closed_window(void) {
     motion(STYLUS, 1100, 300, 7, 12);
@@ -601,6 +824,7 @@ int main(int argc, char **argv) {
     RUN(hover_after_a_silent_release) RUN(mouse_while_drawing) RUN(mouse_after_the_pen) RUN(pen_after_the_mouse)
     RUN(click_in_two_batches) RUN(ordinary_event_a_moment_later) RUN(click_elsewhere) RUN(ordinary_events_after_the_release)
     RUN(tablet_unplugged_while_drawing) RUN(click_hidden_by_the_pen)
-    RUN(eraser_and_pen) RUN(closed_window) RUN(layout_change)
+    RUN(presence) RUN(lift_without_tilt) RUN(side_button_without_tilt) RUN(resting_pen) RUN(click_where_the_mouse_is)
+    RUN(mouse_button_while_drawing) RUN(hovering_while_the_table_shakes) RUN(eraser_and_pen) RUN(closed_window) RUN(layout_change)
     return 3;
 }
