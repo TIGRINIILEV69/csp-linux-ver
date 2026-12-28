@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- Paint’s standard **Save As** dialog opens larger with a copyable folder path, sidebar shortcuts, larger text and a detailed file list. Resizing carries over within a session.
+- Drag the Paint 2.0.6 title bar to the top to maximize, or to either side for half of the work area. Drag away to restore the floating size. Mouse and pen use the same release handling.
+- Both changes use private Wine runner revision 13. Run `./install`, reopen Bridge, select **Drawing tablet → Update pen fix** and restart Paint.
+
 ## 0.2.4
 
 - The drawing and installer file pickers follow the desktop theme, including alternate rows and selections.

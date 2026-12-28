@@ -27,7 +27,8 @@ namespace {
 
 Display *display;
 Window root, foreign;
-Atom active, moveresize, moveWindow, protocols, takeFocus, wmState, skipSwitcher;
+Atom active, moveresize, moveWindow, protocols, takeFocus, wmState, skipSwitcher, netState, maxVert, maxHorz;
+int workHeight = 1080;
 
 /// A window can close between two requests.
 int ignoreError(Display *, XErrorEvent *)
@@ -129,6 +130,7 @@ std::string run(const std::string &line)
     if (what == "mask")
         return "mask " + std::to_string(pressedButtons());
     if (what == "panel") {
+        workHeight = 1050;
         setProperty(root, atom("_NET_WORKAREA"), XA_CARDINAL, {0L, 0L, 1920L, 1050L});
         XSync(display, False);
         return "ok";
@@ -185,6 +187,16 @@ void handle(const XEvent &event)
             XMoveWindow(display, message.window, message.data.l[1], message.data.l[2]);
             std::cout << "position " << message.data.l[1] << ' ' << message.data.l[2] << std::endl;
         }
+    } else if (event.type == ClientMessage && event.xclient.message_type == netState) {
+        const auto &message = event.xclient;
+        if (Atom(message.data.l[1]) == maxVert && Atom(message.data.l[2]) == maxHorz) {
+            if (message.data.l[0]) {
+                setProperty(message.window, netState, XA_ATOM, {maxVert, maxHorz});
+                XMoveResizeWindow(display, message.window, 0, 0, 1920, workHeight);
+            } else {
+                XDeleteProperty(display, message.window, netState);
+            }
+        }
     } else if (event.type == ButtonPress) {
         std::cout << "foreign press" << std::endl;
     }
@@ -198,7 +210,7 @@ void announce()
     XStoreName(display, window, "rig-wm");
     setProperty(window, check, XA_WINDOW, {window});
     setProperty(root, check, XA_WINDOW, {window});
-    setProperty(root, atom("_NET_SUPPORTED"), XA_ATOM, {active, moveresize, moveWindow, skipSwitcher, check, atom("_NET_WM_STATE")});
+    setProperty(root, atom("_NET_SUPPORTED"), XA_ATOM, {active, moveresize, moveWindow, skipSwitcher, check, netState, maxVert, maxHorz});
     XSelectInput(display, root, SubstructureRedirectMask | SubstructureNotifyMask);
     XSync(display, False);
 }
@@ -220,6 +232,9 @@ int main()
     protocols = atom("WM_PROTOCOLS");
     takeFocus = atom("WM_TAKE_FOCUS");
     wmState = atom("WM_STATE");
+    netState = atom("_NET_WM_STATE");
+    maxVert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
+    maxHorz = atom("_NET_WM_STATE_MAXIMIZED_HORZ");
     announce();
     std::cout << "ready" << std::endl;
 

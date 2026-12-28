@@ -30,9 +30,17 @@ Wine may leave the companion app's original store panel blank or missing. Bridge
 
 If sign-in or a page fails, choose **Open in browser**. Use **Browser link** to explicitly replace a custom handler, then allow your browser to open CSP Bridge. The handler accepts only `clipstudio://assets.clip-studio.com/materialdownload/…` links and asks for confirmation. Other Clip Studio protocols and standalone files are outside this handler. Login links can contain private codes, so avoid sharing them.
 
+## Saving and arranging Paint
+
+With the private Wine runner at revision 13, **File → Save As** opens a resizable dialog with a copyable folder path, shortcuts and columns for size, type and modification date. The starting size is 1040 × 690 at 100% scaling, adjusted for the monitor. Paint remembers the size during a session. The path uses Wine drive letters. On the standard installation, `Z:\home` corresponds to `/home` on Linux. For one launch with the original dialog, use `CSP_BRIDGE_SAVE=0 csp-bridge paint`.
+
+In Paint 2.0.6, drag the title bar with the mouse or pen and release at the top to maximize, or at the left or right edge for half of that monitor’s work area. Drag the title bar away again to restore the previous size. The desktop panel stays accessible. Releasing away from the edge still lets part of the window extend off screen.
+
+To update an existing installation, run `./install`, reopen Bridge, choose **Drawing tablet → Update pen fix** and restart Paint. The [Wine build instructions](#optional-wine-1123-pen-fix) list the tools needed.
+
 ## Pressure and position
 
-For Paint 2.0.6 with revision 12, launch Paint directly from Bridge for a movable window. The [optional desktop shortcut](extras/paint-desktop/README.md) also shows a mouse crosshair when the canvas cursor disappears.
+For Paint 2.0.6 with revision 13, launch Paint directly from Bridge for a movable window. The [optional desktop shortcut](extras/paint-desktop/README.md) also shows a mouse crosshair when the canvas cursor disappears.
 
 Connect the display and USB data cables before starting Paint. Open **Drawing tablet**, refresh the device list and test light and firm strokes. The readout tests Linux input. A mouse click reports no pressure. On KDE Wayland, select the pen and the screen under its tip, then choose **Apply**. The confirmation shows the prior assignment. This is a desktop-wide setting, and you can reselect the old assignment to undo it.
 
@@ -66,7 +74,7 @@ Revision 12 lets you drag Paint partly past the screen edges on KDE. It keeps Pa
 
 To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 csp-bridge paint`.
 
-On a matching x86-64 Arch layout with the regular Wine 11.23 package, choose **Drawing tablet → Enable pen fix** or run `csp-bridge pen-fix`. This compiles the X11 driver from the SHA-256 checked [Wine 11.23 source](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz). The build uses GCC, make, bison, flex, tar, binutils and X11, Xi with XInput2 headers, XRandR, OpenGL and Vulkan development libraries. Allow at least 1 GiB of temporary disk space. The build steps are in `src/core/pendriver.cpp`. Wine Staging is not supported because it changes the same files. No compiled Wine components are distributed with Bridge.
+On a matching x86-64 Arch layout with the regular Wine 11.23 package, choose **Drawing tablet → Enable pen fix** or run `csp-bridge pen-fix`. This compiles the X11 driver, window handling and common dialogs from the SHA-256 checked [Wine 11.23 source](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz). The build uses GCC, make, bison, flex, tar, binutils, a Windows cross-compiler (tested with Clang, LLD and LLVM), and X11, Xi with XInput2 headers, XRandR, OpenGL and Vulkan development libraries. Allow at least 1 GiB of temporary disk space. The build steps are in `src/core/pendriver.cpp`. Wine Staging is not supported because it changes the same files. No compiled Wine components are distributed with Bridge.
 
 Close Paint and reopen it using **Launch Paint** once Home shows **Pen fix active**. The private Wine loader is used for direct Paint launches. Starting Paint inside the companion can use system Wine. If the installed Wine components change, Bridge falls back to system Wine. Test a new Wine version before trying another workaround. To bypass the fix once, run `CSP_BRIDGE_SYSTEM_WINE=1 csp-bridge paint`.
 

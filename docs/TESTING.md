@@ -43,7 +43,7 @@ It does not touch the desktop session. The compositor has a private runtime fold
 
 ```sh
 build/csp-bridge pen-fix
-export BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r12-*/bin/wine)
+export BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r13-*/bin/wine)
 ctest --test-dir build --label-regex rig --parallel 6 --output-on-failure
 ```
 
@@ -56,6 +56,8 @@ ctest --test-dir build --label-regex rig --parallel 6 --output-on-failure
 | `BRIDGE_RIG_LOG` | Print the diagnostics log of the launcher test |
 
 The `TitleBar` group has the test window issue a caption move on a press. The simulated window manager ignores delegated moves but handles explicit positions via `_NET_MOVERESIZE_WINDOW`. Mouse and pen drags must move the window by the expected offset, including past the left edge, end on release and allow another click. A mouse click on the title bar after using the pen must finish without touching the pen again.
+
+The `Desktop` group creates a window with Paint’s frame class on a simulated display with a 30-pixel panel. It checks left and right tiling, maximization, dragging away to restore, and pen release. It also opens Wine’s real Save As dialog, checks Details view and the path before and after navigating up, resizes and cancels, then reopens it and verifies the returned filename, extension and filter. The test application does not write a drawing.
 
 When the runner contains the startup helper, `Launcher` checks three startup sequences. One window fills the entire monitor. The other two start at 800×600, pause during loading and then fill the 1920×1050 work area above a simulated KDE panel, with and without four-pixel resize borders. All three must resize to 90% of the available work area.
 
@@ -113,6 +115,8 @@ Time from the input device to the application's message, measured in that KWin s
 ## Checklist with Clip Studio Paint
 
 On KDE with a dark theme, open **Open file** in Bridge. Check normal, alternate and selected rows. Launch Paint 2.0.6 and leave Bridge open. Verify distinct Bridge and Paint icons, no blank Alt+Tab entries and a working **File → New** dialog. Drag Paint partly off the left, right and bottom edges and back. Check that the next click works.
+
+Drag the title bar to the top, then back down. Drop it on each side edge with the mouse and pen. Check the panel remains visible, the floating size returns and palettes stay independent. On a second monitor, repeat using that monitor’s edges. In **File → Save As**, check the folder path, visit Pictures and a subfolder, then go up. Change format and cancel. Reopen, save a new test drawing as `.clip`, then check the overwrite prompt and cancel it.
 
 Update the pen fix, turn on **Installation → Start diagnostics** and open Paint from Bridge. Choose **File → Preferences → Tablet → Wintab** and a brush whose size follows the pressure. After each step click a menu with the mouse and draw one stroke with the pen.
 

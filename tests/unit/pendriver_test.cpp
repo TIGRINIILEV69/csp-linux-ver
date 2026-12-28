@@ -111,8 +111,14 @@ class PenDriverTest : public QObject {
     {
         sandbox->fakeWine();
         for (const QString &name :
-             Tracked.mid(2) + QStringList{"lib/wine/x86_64-unix/opengl32.so", "lib/wine/i386-windows/user32.dll", "share/wine/wine.inf"})
+             Tracked.mid(2) + QStringList{"lib/wine/x86_64-windows/comdlg32.dll", "lib/wine/x86_64-unix/opengl32.so", "lib/wine/i386-windows/user32.dll", "share/wine/wine.inf"})
             sandbox->write("usr/" + name, name.toUtf8(), 0755);
+    }
+
+    void compiledDesktop()
+    {
+        sandbox->write("win32u.so", "caption");
+        sandbox->write("comdlg32.dll", "save");
     }
 
     /// Name of the installed build, by the same steps as in bridge/wintab.py.
@@ -138,6 +144,36 @@ class PenDriverTest : public QObject {
 
     void writeSource(const QString &folder)
     {
+        sandbox->write(folder + "/dlls/win32u/defwnd.c", R"(static void sys_command_size_move( HWND hwnd, WPARAM wparam )
+    if (is_zoomed( hwnd ) || !is_window_visible( hwnd )) return;
+                moved = TRUE;
+            /* restore previous size/position */
+            if (drag_full_windows)
+orig_rect.bottom - orig_rect.top,
+                                    hittest == HTCAPTION ? SWP_NOSIZE : 0 );
+    if (is_iconic(hwnd) && !moved && (style & WS_SYSMENU))
+)");
+        sandbox->write(folder + "/dlls/comdlg32/comdlg32.rc", "NEWFILEOPENORD DIALOG 0, 0, 280, 164");
+        sandbox->write(folder + "/dlls/comdlg32/filedlg.c", R"(static BOOL is_places_bar_enabled(const FileOpenDlgInfos *fodInfos)
+{
+    DWORD value;
+    HKEY hkey;
+    for (i = 0; i < ARRAY_SIZE(default_places); i++)
+    if (is_places_bar_enabled(fodInfos))
+        templateid = NEWFILEOPENV2ORD;
+#if 0 /* this is Win2k, Win XP. Vista and Higher don't move/size these controls */
+                case IDC_LOOKIN:
+                    DeferWindowPos
+                case IDC_TOOLBAR:
+                    DeferWindowPos
+#endif
+                /* not resized in windows.
+             if( MemDialogSize.cx && MemDialogSize.cy)
+              MemDialogSize = fodInfos->sizedlg;
+folderSettings.ViewMode = FVM_LIST;
+  liInfos->uSelectedItem = iItemPos;
+    EndDeferWindowPos( hdwp);
+)");
         sandbox->write(folder + "/dlls/winex11.drv/event.c", EventSource);
         sandbox->write(folder + "/dlls/winex11.drv/window.c", WindowSource);
         sandbox->write(folder + "/dlls/winex11.drv/mouse.c", MouseSource);
@@ -153,7 +189,10 @@ class PenDriverTest : public QObject {
         for (const char *tool : {"gcc", "bison", "flex"})
             sandbox->fake(tool);
         sandbox->fake("tar", "cp -r \"$HOME/source\" wine-11.23");
-        sandbox->fake("make", "mkdir -p dlls/winex11.drv; cat ../wine-11.23/dlls/winex11.drv/event.c > dlls/winex11.drv/winex11.so");
+        sandbox->fake("make", "mkdir -p dlls/winex11.drv dlls/win32u dlls/comdlg32/x86_64-windows; "
+                              "cat ../wine-11.23/dlls/winex11.drv/event.c > dlls/winex11.drv/winex11.so; "
+                              "cat ../wine-11.23/dlls/win32u/defwnd.c > dlls/win32u/win32u.so; "
+                              "cat ../wine-11.23/dlls/comdlg32/filedlg.c > dlls/comdlg32/x86_64-windows/comdlg32.dll");
         sandbox->fake("strip", "{ cat \"$4\"; echo stripped; } > \"$3\"");
     }
 
@@ -178,7 +217,7 @@ private slots:
         for (const QString &name : Tracked)
             sandbox->write("usr/" + name, name.toUtf8(), 0755);
         QCOMPARE(tag(), "4db3cc906c41e5568fb3"); // From wintab.destination() with the same files.
-        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r12-4db3cc906c41e5568fb3"));
+        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r13-4db3cc906c41e5568fb3"));
         for (const QString &name : Tracked) {
             sandbox->write("usr/" + name, "changed", 0755);
             QVERIFY2(!pendriver::destination().isEmpty() && !pendriver::destination().endsWith("4db3cc906c41e5568fb3"), qPrintable(name));
@@ -296,6 +335,7 @@ private slots:
     void installedLayout()
     {
         installWine();
+        compiledDesktop();
         sandbox->write("fixed.so", "fixed", 0755);
         const QString target = pendriver::destination();
         pendriver::installDriver(sandbox->path("fixed.so"), target);
@@ -313,9 +353,11 @@ private slots:
             QCOMPARE(readFile(target + "/" + name), readFile(sandbox->path("usr/") + name));
             QCOMPARE(mode(target + "/" + name), 0755);
         }
-        for (const char *name : {"bin/wineserver", "share/wine", "lib/wine/i386-windows", "lib/wine/x86_64-windows",
-                                 "lib/wine/x86_64-unix/opengl32.so", "lib/wine/x86_64-unix/win32u.so"})
+        for (const char *name : {"bin/wineserver", "share/wine", "lib/wine/i386-windows", "lib/wine/x86_64-windows/winex11.drv",
+                                 "lib/wine/x86_64-unix/opengl32.so"})
             QCOMPARE(QFile::symLinkTarget(target + "/" + name), sandbox->path("usr/") + name);
+        QCOMPARE(readFile(target + "/lib/wine/x86_64-unix/win32u.so"), "caption");
+        QCOMPARE(readFile(target + "/lib/wine/x86_64-windows/comdlg32.dll"), "save");
         QCOMPARE(QFileInfo(target + "/bin/winepath").readSymLink(), "wine");
         QCOMPARE(entries(paths().root + "/runners"), QStringList(QFileInfo(target).fileName()));
         QCOMPARE(mode(paths().root + "/runners"), 0700);
@@ -335,6 +377,7 @@ private slots:
     {
         installWine();
         const QString target = pendriver::destination();
+        compiledDesktop();
         COMPARE_PART(problem([&] { pendriver::installDriver(sandbox->path("missing.so"), target); }),
                      "Cannot copy " + sandbox->path("missing.so"));
         QCOMPARE(entries(paths().root + "/runners"), QStringList());
@@ -350,6 +393,7 @@ private slots:
         installWine();
         const Profile profile("2.0");
         sandbox->installApps(profile);
+        compiledDesktop();
         sandbox->write("fixed.so");
         sandbox->write("cat.clip");
         pendriver::installDriver(sandbox->path("fixed.so"), pendriver::destination());
@@ -363,15 +407,20 @@ private slots:
         QVERIFY(start("paint"));
         QCOMPARE(sandbox->lastProgram(), own);
         QCOMPARE(sandbox->variable("wine", "CSP_BRIDGE_XI2"), "1");
+        QCOMPARE(sandbox->variable("wine", "CSP_BRIDGE_SAVE"), "1");
+        qputenv("CSP_BRIDGE_SAVE", "0");
         qputenv("CSP_BRIDGE_XI2", "0"); // The user's choice wins.
         QVERIFY(start("paint"));
         QCOMPARE(sandbox->lastProgram(), own);
         QCOMPARE(sandbox->variable("wine", "CSP_BRIDGE_XI2"), "0");
+        QCOMPARE(sandbox->variable("wine", "CSP_BRIDGE_SAVE"), "unset");
+        qunsetenv("CSP_BRIDGE_SAVE");
         qunsetenv("CSP_BRIDGE_XI2");
         for (const auto &[action, argument] : {std::pair{"asset", Link}, {"studio", ""}}) {
             QVERIFY(start(action, argument));
             QCOMPARE(sandbox->lastProgram(), system);
             QCOMPARE(sandbox->variable("wine", "CSP_BRIDGE_XI2"), "unset");
+            QCOMPARE(sandbox->variable("wine", "CSP_BRIDGE_SAVE"), "unset");
         }
         // Its own "winepath" belongs to the same Wine.
         QVERIFY(start("paint", sandbox->path("cat.clip")));
@@ -455,6 +504,9 @@ private slots:
         const QString source = qEnvironmentVariable("BRIDGE_WINE_SOURCE");
         if (source.isEmpty())
             QSKIP("Set BRIDGE_WINE_SOURCE to an unpacked Wine 11.23.");
+        for (const QString &file : QStringList{"/dlls/win32u/defwnd.c", "/dlls/comdlg32/comdlg32.rc", "/dlls/comdlg32/filedlg.c"})
+            sandbox->write("wine" + file, readFile(source + file));
+        pendriver::patchDesktop(sandbox->path("wine"));
         const QString driver = "/dlls/winex11.drv/";
         const QStringList files = QDir(source + driver).entryList(QDir::Files);
         QVERIFY(files.contains("wintab.c"));
@@ -490,8 +542,12 @@ private slots:
                                         "Building the private X11 driver for Paint", "Wine pen fix installed. Restart Paint to use it."}));
         QCOMPARE(sandbox->calls(), QStringList({"wine|--version", "tar|-xf|" + sandbox->path("cache/csp-bridge/wine-11.23.tar.xz"),
                                                 "configure|--enable-archs=i386,x86_64|--without-tests|--prefix=/usr",
-                                                QString("make|-j%1|dlls/winex11.drv/winex11.so").arg(QThread::idealThreadCount()),
-                                                "strip|--strip-unneeded|-o|winex11.so|dlls/winex11.drv/winex11.so"}));
+                                                QString("make|-j%1|dlls/winex11.drv/winex11.so|dlls/win32u/win32u.so|"
+                                                        "dlls/comdlg32/x86_64-windows/comdlg32.dll").arg(QThread::idealThreadCount()),
+                                                "strip|--strip-unneeded|-o|winex11.so|dlls/winex11.drv/winex11.so",
+                                                "strip|--strip-unneeded|-o|win32u.so|dlls/win32u/win32u.so"}));
+        COMPARE_PART(readFile(target + "/lib/wine/x86_64-unix/win32u.so"), "bridge_snap( hwnd, msg.pt, floating )");
+        COMPARE_PART(readFile(target + "/lib/wine/x86_64-windows/comdlg32.dll"), "bridge_size_save(hwnd, fodInfos)");
         QCOMPARE(pendriver::runner(), target + "/bin/wine");
         const QString driver = readFile(target + Driver);
         COMPARE_PART(driver, "bridge_batch_end();");

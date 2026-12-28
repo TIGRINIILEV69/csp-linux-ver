@@ -76,7 +76,7 @@ public:
         qputenv("HOME", home().toLocal8Bit());
         qputenv("PATH", path("usr/bin").toLocal8Bit());
         qputenv("CSP_BRIDGE_WINE_ROOT", path("usr").toLocal8Bit());
-        for (const char *name : {"CSP_BRIDGE_XI2", "CSP_BRIDGE_SYSTEM_WINE", "CSP_BRIDGE_WINTAB_COUNTERS", "WINEPREFIX", "DISPLAY",
+        for (const char *name : {"CSP_BRIDGE_XI2", "CSP_BRIDGE_SAVE", "CSP_BRIDGE_SYSTEM_WINE", "CSP_BRIDGE_WINTAB_COUNTERS", "WINEPREFIX", "DISPLAY",
                                  "WAYLAND_DISPLAY", "BRIDGE_TEST_PART", "BRIDGE_TEST_MAP", "BRIDGE_TEST_LATE_NAME"})
             qunsetenv(name);
         QDir().mkpath(path("usr/bin"));

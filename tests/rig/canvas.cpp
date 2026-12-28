@@ -12,6 +12,9 @@
 // Built with wineg++, and as a real Windows program for the launcher test. The
 // second kind has no C++ standard library, so this uses the C one.
 #include <windows.h>
+#include <commdlg.h>
+#include <commctrl.h>
+#include <dlgs.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,6 +85,53 @@ bool startsWith(const char *line, const char *words)
     return !strncmp(line, words, strlen(words));
 }
 
+void CALLBACK inspectSave(HWND window, UINT, UINT_PTR timer, DWORD)
+{
+    HWND dialog = GetLastActivePopup(window);
+    if (!dialog || dialog == window) return;
+    KillTimer(window, timer);
+    RECT rect{};
+    GetWindowRect(dialog, &rect);
+    char path[MAX_PATH]{}, parent[MAX_PATH]{};
+    GetDlgItemTextA(dialog, edt2, path, sizeof(path));
+    HWND list = FindWindowExA(GetDlgItem(dialog, lst2), nullptr, "SysListView32", nullptr);
+    const bool details = list && (GetWindowLongA(list, GWL_STYLE) & LVS_TYPEMASK) == LVS_REPORT;
+    SendMessageA(dialog, WM_COMMAND, 0xa001, 0); // Wine's Up one level button
+    GetDlgItemTextA(dialog, edt2, parent, sizeof(parent));
+    printf("save %ld %ld details=%d path=%s parent=%s\n", long(rect.right - rect.left), long(rect.bottom - rect.top),
+           details, path, parent);
+    if (timer == 1) {
+        SetWindowPos(dialog, nullptr, 0, 0, 1120, 720, SWP_NOMOVE | SWP_NOZORDER);
+        PostMessageA(dialog, WM_COMMAND, IDCANCEL, 0);
+    } else {
+        PostMessageA(dialog, WM_COMMAND, IDOK, 0);
+    }
+}
+
+void saveDialog(bool accept)
+{
+    WCHAR name[MAX_PATH] = L"Illustration";
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = canvas;
+    dialog.lpstrFilter = L"CLIP STUDIO FORMAT\0*.clip\0PNG\0*.png\0";
+    dialog.lpstrFile = name;
+    dialog.nMaxFile = MAX_PATH;
+    dialog.lpstrInitialDir = L"C:\\windows\\system32";
+    dialog.Flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_ENABLESIZING;
+    dialog.FlagsEx = OFN_EX_NOPLACESBAR;
+    dialog.lpstrDefExt = L"clip";
+    dialog.Flags |= OFN_NOCHANGEDIR;
+    const UINT_PTR timer = accept ? 2 : 1;
+    SetTimer(canvas, timer, 200, inspectSave);
+    BOOL accepted = GetSaveFileNameW(&dialog);
+    KillTimer(canvas, timer);
+    if (accept)
+        printf("selected=%d\n", accepted && dialog.nFilterIndex == 1 && !lstrcmpiW(name, L"C:\\windows\\Illustration.clip"));
+    else
+        printf("cancelled=%d\n", !accepted && !CommDlgExtendedError());
+}
+
 void run(const char *line)
 {
     int x, y, width, height, milliseconds;
@@ -95,6 +145,13 @@ void run(const char *line)
         addContext(palette);
     } else if (startsWith(line, "disable")) {
         EnableWindow(canvas, FALSE);
+    } else if (startsWith(line, "save dialog")) {
+        saveDialog(startsWith(line, "save dialog accept"));
+    } else if (startsWith(line, "geometry")) {
+        RECT rect{};
+        GetWindowRect(canvas, &rect);
+        printf("geometry %d %d %d %d zoomed=%d\n", int(rect.left), int(rect.top), int(rect.right - rect.left),
+               int(rect.bottom - rect.top), IsZoomed(canvas) != FALSE);
     } else if (startsWith(line, "drag moves")) {
         dragMoves = true;
     } else if (startsWith(line, "popup on press")) {
@@ -241,7 +298,8 @@ int main()
     type.lpfnWndProc = windowProcedure;
     const char *full = getenv("RIG_FULLSCREEN");
     const bool panel = full && strcmp(full, "monitor") != 0;
-    type.lpszClassName = full ? "742DEA58-ED6B-4402-BC11-20DFC6D08040" : "RigWindow";
+    const bool desktop = getenv("CSP_BRIDGE_SAVE") != nullptr;
+    type.lpszClassName = full || desktop ? "742DEA58-ED6B-4402-BC11-20DFC6D08040" : "RigWindow";
     type.hCursor = LoadCursorA(nullptr, LPCSTR(IDC_ARROW));
     type.hbrBackground = HBRUSH(COLOR_WINDOW + 1);
     type.hInstance = GetModuleHandleA(nullptr);
@@ -249,6 +307,9 @@ int main()
     if (full)
         canvas = CreateWindowExA(WS_EX_APPWINDOW, type.lpszClassName, "canvas", WS_OVERLAPPEDWINDOW,
                                  0, 0, panel ? 800 : 1920, panel ? 600 : 1080, nullptr, nullptr, type.hInstance, nullptr);
+    else if (desktop)
+        canvas = CreateWindowExA(WS_EX_APPWINDOW, type.lpszClassName, "canvas", WS_OVERLAPPEDWINDOW,
+                                 100, 100, 800, 600, nullptr, nullptr, type.hInstance, nullptr);
     else
         canvas = create("canvas", 100, 100, 800, 600, nullptr);
     ShowWindow(canvas, SW_SHOW);

@@ -7,7 +7,7 @@
 
 namespace bridge::pendriver {
 
-inline constexpr int Revision = 12;
+inline constexpr int Revision = 13;
 
 /// Where Wine is installed. CSP_BRIDGE_WINE_ROOT replaces /usr for tests and unpacked copies.
 QString wineRoot();
@@ -24,11 +24,12 @@ QString unavailable();
 /// Downloads, patches and compiles the driver.
 void build(const Report &report);
 
-/// Combines a compiled winex11.so with links to the installed Wine.
+/// Installs winex11.so and its sibling win32u.so and comdlg32.dll alongside links to system Wine.
 void installDriver(const QString &driver, const QString &destination);
 
 /// Adds the files in driver/ to an unpacked Wine source.
 void patch(const QString &source);
+void patchDesktop(const QString &source);
 
 struct Change {
     QString before, after;

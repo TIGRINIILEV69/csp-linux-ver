@@ -204,6 +204,10 @@ qint64 Profile::start(const QString &action, const QString &argument) const
     QProcessEnvironment variables = environment();
     if (!runner.isEmpty() && !variables.contains("CSP_BRIDGE_XI2"))
         variables.insert("CSP_BRIDGE_XI2", "1");
+    if (isPaint && !runner.isEmpty() && variables.value("CSP_BRIDGE_SAVE") != "0")
+        variables.insert("CSP_BRIDGE_SAVE", "1");
+    else
+        variables.remove("CSP_BRIDGE_SAVE");
     const bool windowed = isPaint && version == "2.0" && !runner.isEmpty()
                           && variables.value("CSP_BRIDGE_WINDOWED") != "0";
     if (windowed)

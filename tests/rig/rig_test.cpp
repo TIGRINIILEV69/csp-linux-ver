@@ -794,6 +794,76 @@ private slots:
     }
 };
 
+class Desktop : public RigTest {
+    Q_OBJECT
+public:
+    Desktop() : RigTest({.windowed = true, .desktop = true}) {}
+
+private:
+    QString drag(int from, int x, int y, bool pen = false)
+    {
+        r->tell("drag moves");
+        if (pen) {
+            r->hover(from, 300);
+            r->press(from, 300);
+        } else {
+            r->move(from, 300);
+            r->send({"ptr button 272 1"});
+        }
+        QTest::qWait(100);
+        if (pen)
+            r->stroke(x, y);
+        else
+            r->move(x, y);
+        QTest::qWait(100);
+        if (pen)
+            r->lift();
+        else
+            r->send({"ptr button 272 0"});
+        r->waitForApplication("move finished", 5);
+        QTest::qWait(150);
+        r->post("geometry");
+        const QStringList answer = r->waitForApplication("geometry", 5);
+        r->waitForApplication("done");
+        return answer.isEmpty() ? QString() : answer.last();
+    }
+
+private slots:
+    void tileAndRestore()
+    {
+        QCOMPARE(drag(300, 0, 400), "geometry 0 0 960 1050 zoomed=0");
+        QCOMPARE(drag(350, 1919, 400), "geometry 960 0 960 1050 zoomed=0");
+        QVERIFY(drag(1200, 800, 400).endsWith("800 600 zoomed=0"));
+        QCOMPARE(buttons(r->log()), Released);
+    }
+
+    void penTile()
+    {
+        QCOMPARE(drag(300, 1919, 510, true), "geometry 960 0 960 1050 zoomed=0");
+        QCOMPARE(buttons(r->log()), Released);
+    }
+
+    void maximizeAndRestore()
+    {
+        const auto result = drag(300, 800, 0);
+        QVERIFY2(result.endsWith("zoomed=1"), qPrintable(result));
+        QVERIFY(drag(500, 700, 500).endsWith("800 600 zoomed=0"));
+        QCOMPARE(buttons(r->log()), Released);
+    }
+
+    void saveAs()
+    {
+        r->post("save dialog");
+        const auto result = r->waitForApplication("done", 10);
+        QVERIFY2(result.contains("save 1040 690 details=1 path=C:\\windows\\system32 parent=C:\\windows"), qPrintable(result.join('\n')));
+        QVERIFY(result.contains("cancelled=1"));
+        r->post("save dialog accept");
+        const auto second = r->waitForApplication("done", 10);
+        QVERIFY2(second.join('\n').contains("save 1120 720 details=1"), qPrintable(second.join('\n')));
+        QVERIFY2(second.contains("selected=1"), qPrintable(second.join('\n')));
+    }
+};
+
 class Windows : public RigTest {
     Q_OBJECT
 
@@ -1114,7 +1184,7 @@ private slots:
         try {
             // The test application as a real Windows program, under Paint's name.
             bridge::command({"wineg++", "-b", "x86_64-windows", "-std=c++20", "-O1", RIG_CANVAS, "-o",
-                             paint + "/CLIPStudioPaint.exe", "-luser32"});
+                             paint + "/CLIPStudioPaint.exe", "-luser32", "-lcomdlg32"});
         } catch (const bridge::Error &) {
             QSKIP("wineg++ cannot build Windows programs here");
         }
@@ -1373,6 +1443,7 @@ int main(int argc, char **argv)
     LostRelease lostRelease;
     StuckMouse stuckMouse;
     TitleBar titleBar;
+    Desktop desktop;
     Windows windows;
     Busy busy;
     Eraser eraser;
@@ -1381,7 +1452,7 @@ int main(int argc, char **argv)
     Random random;
     int failed = 0;
     bool known = false;
-    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &switching, &lostRelease, &stuckMouse, &titleBar, &windows, &busy, &eraser,
+    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &switching, &lostRelease, &stuckMouse, &titleBar, &desktop, &windows, &busy, &eraser,
                                                           &originalPath, &launcher, &random}) {
         const QMetaObject *type = test->metaObject();
         const bool isClass = wanted == QLatin1String(type->className());

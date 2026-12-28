@@ -21,6 +21,7 @@ namespace {
 constexpr char Source[] = "https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz";
 constexpr char SourceSha256[] = "b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f";
 constexpr char Version[] = "wine-11.23";
+constexpr char Windows[] = "lib/wine/x86_64-windows/";
 constexpr char Unix[] = "lib/wine/x86_64-unix/";
 // Never combine locally copied loader components with an upgraded system ABI.
 constexpr const char *Tracked[] = {
@@ -132,9 +133,20 @@ void installDriver(const QString &driver, const QString &target)
     try {
         copy(system + "/bin/wine", root + "/bin/wine");
         link("wine", root + "/bin/winepath");
-        for (const char *path : {"bin/wineserver", "share/wine", "lib/wine/i386-windows", "lib/wine/x86_64-windows"})
+        for (const char *path : {"bin/wineserver", "share/wine", "lib/wine/i386-windows"})
             link(system + "/" + path, root + "/" + path);
-        const QString helper = QFileInfo(driver).path() + "/paint-window.exe.so";
+        // Wine resolves builtin DLLs from the runner before the prefix. Keep
+        // all the other Windows modules linked to the distribution's copies.
+        const QString objects = QFileInfo(driver).path();
+        makeFolder(root + "/" + Windows);
+        for (const QFileInfo &file : QDir(system + "/" + Windows).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System)) {
+            const QString place = root + "/" + Windows + file.fileName();
+            if (file.fileName() == "comdlg32.dll")
+                copy(objects + "/comdlg32.dll", place);
+            else
+                link(file.filePath(), place);
+        }
+        const QString helper = objects + "/paint-window.exe.so";
         if (QFileInfo(helper).isFile())
             copy(helper, root + "/bin/paint-window.exe.so");
         const QStringList keep{"wine", "wine-preloader", "ntdll.so"};
@@ -142,6 +154,8 @@ void installDriver(const QString &driver, const QString &target)
             const QString place = root + "/" + Unix + file.fileName();
             if (file.fileName() == "winex11.so")
                 copy(driver, place);
+            else if (file.fileName() == "win32u.so")
+                copy(objects + "/win32u.so", place);
             else if (keep.contains(file.fileName())) // Wine resolves its driver directory from the physical loader path.
                 copy(file.filePath(), place);
             else
@@ -259,6 +273,72 @@ void patch(const QString &source)
     });
 }
 
+void patchDesktop(const QString &source)
+{
+    const QString user = source + "/dlls/win32u/", dialog = source + "/dlls/comdlg32/";
+    replaceFile(user + "bridge_snap.h", resource("driver/desktop/snap.h"), 0644);
+    replaceFile(dialog + "bridge_save.h", resource("driver/desktop/save.h"), 0644);
+
+    // Stay in Wine's own mouse/pen capture loop. Only commit a snap on a
+    // real caption drag ending in button-up, never on a resize or Escape.
+    const QString move = "static void sys_command_size_move( HWND hwnd, WPARAM wparam )";
+    const QString finish = "    if (is_iconic(hwnd) && !moved && (style & WS_SYSMENU))";
+    edit(user + "defwnd.c", {
+        {move, "#include \"bridge_snap.h\"\n\n" + move},
+        {"    if (is_zoomed( hwnd ) || !is_window_visible( hwnd )) return;", R"(    BOOL caption = bridge_caption( hwnd, wparam, style );
+    BOOL zoomed = is_zoomed( hwnd );
+    RECT floating = {0};
+
+    if ((zoomed && !caption) || !is_window_visible( hwnd )) return;)"},
+        {"                moved = TRUE;", R"(                if (caption)
+                {
+                    if (abs(dx) < get_system_metrics(SM_CXDRAG) && abs(dy) < get_system_metrics(SM_CYDRAG)) continue;
+                    bridge_unsnap( hwnd, capture_point, &sizing_rect, zoomed );
+                    floating = sizing_rect;
+                }
+                moved = TRUE;)"},
+        {"            /* restore previous size/position */\n            if (drag_full_windows)",
+         "            /* restore previous size/position */\n            if (caption && zoomed) NtUserShowWindow( hwnd, SW_MAXIMIZE );\n"
+         "            else if (drag_full_windows)"},
+        {"orig_rect.bottom - orig_rect.top,\n                                    hittest == HTCAPTION ? SWP_NOSIZE : 0 );",
+         "orig_rect.bottom - orig_rect.top,\n                                    !caption && hittest == HTCAPTION ? SWP_NOSIZE : 0 );"},
+        {finish, "    if (caption && moved && msg.message == WM_LBUTTONUP) bridge_snap( hwnd, msg.pt, floating );\n\n" + finish},
+    });
+
+    const QString templateStart = "NEWFILEOPENORD DIALOG 0, 0, 280, 164";
+    edit(dialog + "comdlg32.rc", {{templateStart, QString::fromUtf8(resource("driver/desktop/save.rc")) + "\n" + templateStart}});
+    const QString places = "static BOOL is_places_bar_enabled(const FileOpenDlgInfos *fodInfos)\n{\n    DWORD value;\n    HKEY hkey;";
+    const QString resize = "             if( MemDialogSize.cx && MemDialogSize.cy)";
+    edit(dialog + "filedlg.c", {
+        {places, "#include \"bridge_save.h\"\n\n" + places + "\n    if (bridge_save_dialog(fodInfos)) return TRUE;"},
+        {"    for (i = 0; i < ARRAY_SIZE(default_places); i++)", R"(    if (bridge_save_dialog(fodInfos))
+        SHGetSpecialFolderLocation(NULL, CSIDL_MYPICTURES, &fodInfos->places[3]);
+    for (i = 0; i < ARRAY_SIZE(default_places); i++))"},
+        {"    if (is_places_bar_enabled(fodInfos))\n        templateid = NEWFILEOPENV2ORD;", R"(    if (bridge_save_dialog(fodInfos))
+    {
+        templateid = 32001;
+        fodInfos->ofnInfos->Flags |= OFN_ENABLESIZING;
+    }
+    else if (is_places_bar_enabled(fodInfos))
+        templateid = NEWFILEOPENV2ORD;)"},
+        {"#if 0 /* this is Win2k, Win XP. Vista and Higher don't move/size these controls */",
+         "                case edt2:"},
+        {"                case IDC_LOOKIN:\n                    DeferWindowPos",
+         "                case IDC_LOOKIN:\n                    if (!bridge_save_dialog(fodInfos)) break;\n                    DeferWindowPos"},
+        {"                case IDC_TOOLBAR:\n                    DeferWindowPos",
+         "                case IDC_TOOLBAR:\n                    if (!bridge_save_dialog(fodInfos)) break;\n                    DeferWindowPos"},
+        {"#endif\n                /* not resized in windows.", "                /* not resized in windows."},
+        {resize, "             if (bridge_save_dialog(fodInfos)) bridge_size_save(hwnd, fodInfos);\n             else " + resize.trimmed()},
+        {"              MemDialogSize = fodInfos->sizedlg;",
+         "          {\n              if (bridge_save_dialog(fodInfos)) bridge_save_size = fodInfos->sizedlg;\n"
+         "              else MemDialogSize = fodInfos->sizedlg;\n          }"},
+        {"folderSettings.ViewMode = FVM_LIST;", "folderSettings.ViewMode = bridge_save_dialog(fodInfos) ? FVM_DETAILS : FVM_LIST;"},
+        {"  liInfos->uSelectedItem = iItemPos;", "  liInfos->uSelectedItem = iItemPos;\n  bridge_show_folder(GetParent(hwnd), pidl);"},
+        {"    EndDeferWindowPos( hdwp);", "    EndDeferWindowPos( hdwp);\n"
+         "    if (bridge_save_dialog(fodInfos)) bridge_columns(hwnd, fodInfos->ShellInfos.hwndView);"},
+    });
+}
+
 void build(const Report &report)
 {
     const QString reason = unavailable(), target = destination();
@@ -280,6 +360,7 @@ void build(const Report &report)
     report("Preparing Wine 11.23 source");
     command({"tar", "-xf", archive}, {.folder = work.path(), .seconds = 180});
     patch(work.filePath(Version));
+    patchDesktop(work.filePath(Version));
     report("Checking X11 and graphics development libraries");
     command({QString("../") + Version + "/configure", "--enable-archs=i386,x86_64", "--without-tests", "--prefix=/usr"},
             {.folder = objects, .seconds = 300});
@@ -291,8 +372,11 @@ void build(const Report &report)
             throw Error(QString("Wine needs the development files for %1.").arg(library));
     report("Building the private X11 driver for Paint");
     const QString driver = "dlls/winex11.drv/winex11.so";
-    command({"make", QString("-j%1").arg(QThread::idealThreadCount()), driver}, {.folder = objects, .seconds = 1200});
+    const QString user = "dlls/win32u/win32u.so", dialog = "dlls/comdlg32/x86_64-windows/comdlg32.dll";
+    command({"make", QString("-j%1").arg(QThread::idealThreadCount()), driver, user, dialog}, {.folder = objects, .seconds = 1200});
     command({"strip", "--strip-unneeded", "-o", "winex11.so", driver}, {.folder = objects});
+    command({"strip", "--strip-unneeded", "-o", "win32u.so", user}, {.folder = objects});
+    copy(objects + "/" + dialog, objects + "/comdlg32.dll");
     if (!which("wineg++").isEmpty()) {
         replaceFile(objects + "/paint-window.cpp", resource("extras/paint-desktop/paint-window.cpp"));
         command({"wineg++", "-m64", "-O2", "paint-window.cpp", "-o", "paint-window.exe", "-luser32"},

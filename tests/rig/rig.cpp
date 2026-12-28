@@ -144,6 +144,10 @@ Rig::Rig(const QString &wine, const QString &prefix, const Options &options) : f
     environment.insert("CSP_BRIDGE_XI2", options.workaround ? "1" : "0");
     if (options.windowed)
         environment.insert("CSP_BRIDGE_WINDOWED", "1");
+    if (options.desktop) {
+        manage("panel"); // Wine reads the work area when it starts.
+        environment.insert("CSP_BRIDGE_SAVE", "1");
+    }
     if (!options.application)
         return;
     application.emplace(QStringList{wine, Tools + QString("canvas.exe.so")}, environment);
