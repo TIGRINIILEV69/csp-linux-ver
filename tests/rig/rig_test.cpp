@@ -747,13 +747,17 @@ private slots:
     void drag_data()
     {
         QTest::addColumn<bool>("pen");
-        QTest::newRow("mouse") << false;
-        QTest::newRow("pen") << true;
+        QTest::addColumn<int>("x");
+        QTest::newRow("mouse") << false << 380;
+        QTest::newRow("pen") << true << 380;
+        QTest::newRow("mouse past left edge") << false << 50;
+        QTest::newRow("pen past left edge") << true << 50;
     }
 
     void drag()
     {
         QFETCH(bool, pen);
+        QFETCH(int, x);
         r->tell("drag moves");
         if (pen) {
             r->hover(300, 300);
@@ -764,9 +768,9 @@ private slots:
         }
         QTest::qWait(100);
         if (pen)
-            r->stroke(380, 340);
+            r->stroke(x, 340);
         else
-            r->move(380, 340);
+            r->move(x, 340);
         QTest::qWait(100);
         if (pen)
             r->lift();
@@ -774,7 +778,11 @@ private slots:
             r->send({"ptr button 272 0"});
         const auto result = r->waitForApplication("move finished", 5);
         QVERIFY(!result.isEmpty());
-        QCOMPARE(result.last(), "move finished 180 140");
+        const QString position = QString("%1 140").arg(x - 200);
+        QCOMPARE(result.last(), "move finished " + position);
+        if (x < 200)
+            r->waitForManager("position " + position, 5);
+        QCOMPARE(r->manage("at canvas " + position), "ok");
         r->log();
         if (pen)
             r->tap(450, 450);
@@ -1122,6 +1130,12 @@ private slots:
             QTest::qWait(200);
         if (windowHelper)
             QTRY_COMPARE_WITH_TIMEOUT(r->manage("focus restored"), "ok", 5000);
+        if (windowHelper && frame == "monitor") {
+            QCOMPARE(r->manage("unmanaged proxy"), "ok");
+            QCOMPARE(r->manage("transient dialog restored"), "ok");
+            QCOMPARE(r->manage("skip menu"), "ok");
+            QCOMPARE(r->manage("switchable dialog"), "ok");
+        }
         r->focus(windowHelper ? "restored" : "canvas");
         r->hover(300, 300);
         const QRegularExpression lost("lost_release=[1-9]");

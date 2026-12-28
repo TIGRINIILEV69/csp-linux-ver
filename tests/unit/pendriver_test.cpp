@@ -65,6 +65,13 @@ constexpr char MouseSource[] = R"(#include "x11drv.h"
     if (event->extension != xinput2_opcode) return FALSE;
         *pos = root_to_virtual_screen( winX, winY );
 )";
+constexpr char WindowSource[] = R"(#include "x11drv.h"
+    if (!managed_mode) return FALSE;
+        owner = NtUserGetAncestor( owner, GA_ROOT );
+        if (data->skip_taskbar || (ex_style & WS_EX_NOACTIVATE)
+    XReconfigureWMWindow( data->display, data->whole_window, data->vis.screen, mask, &changes );
+    case SC_MOVE:
+)";
 constexpr char WintabSource[] = R"(#include "x11drv.h"
 #include <X11/extensions/XInput.h>
     cursor.NPBUTTON = 1;
@@ -132,7 +139,7 @@ class PenDriverTest : public QObject {
     void writeSource(const QString &folder)
     {
         sandbox->write(folder + "/dlls/winex11.drv/event.c", EventSource);
-        sandbox->write(folder + "/dlls/winex11.drv/window.c", "    case SC_MOVE:");
+        sandbox->write(folder + "/dlls/winex11.drv/window.c", WindowSource);
         sandbox->write(folder + "/dlls/winex11.drv/mouse.c", MouseSource);
         sandbox->write(folder + "/dlls/winex11.drv/wintab.c", WintabSource);
     }
@@ -171,7 +178,7 @@ private slots:
         for (const QString &name : Tracked)
             sandbox->write("usr/" + name, name.toUtf8(), 0755);
         QCOMPARE(tag(), "4db3cc906c41e5568fb3"); // From wintab.destination() with the same files.
-        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r11-4db3cc906c41e5568fb3"));
+        QCOMPARE(pendriver::destination(), sandbox->path("data/csp-bridge/runners/wintab-11.23-r12-4db3cc906c41e5568fb3"));
         for (const QString &name : Tracked) {
             sandbox->write("usr/" + name, "changed", 0755);
             QVERIFY2(!pendriver::destination().isEmpty() && !pendriver::destination().endsWith("4db3cc906c41e5568fb3"), qPrintable(name));
@@ -399,12 +406,18 @@ private slots:
         writeSource("wine");
         pendriver::patch(sandbox->path("wine"));
         const QString folder = "wine/dlls/winex11.drv/";
-        QCOMPARE(entries(sandbox->path(folder)), QStringList({"event.c", "mouse.c", "window.c", "wintab.c", "wintab_click.h", "wintab_device.h",
+        QCOMPARE(entries(sandbox->path(folder)), QStringList({"event.c", "mouse.c", "paint_window.h", "window.c", "wintab.c", "wintab_click.h", "wintab_device.h",
                                                               "wintab_shared.h", "wintab_stats.h", "wintab_xi2.h"}));
         QCOMPARE(text(folder + "wintab_xi2.h"), resource("driver/wintab_xi2.h"));
         QCOMPARE(text(folder + "event.c"), QString(EventSource).replace("drv.h\"", "drv.h\"\n#include \"wintab_shared.h\"")
                                                + "    if (count) bridge_batch_end();\n");
-        COMPARE_PART(text(folder + "window.c"), "hittest == HTCAPTION");
+        QCOMPARE(text(folder + "paint_window.h"), resource("driver/paint_window.h"));
+        const QString window = text(folder + "window.c");
+        COMPARE_PART(window, "hittest == HTCAPTION");
+        COMPARE_PART(window, "if (bridge_paint_proxy( hwnd )) return FALSE;");
+        COMPARE_PART(window, "if (bridge_paint_proxy( owner )) owner = NtUserGetAncestor( owner, GA_ROOTOWNER );");
+        COMPARE_PART(window, "|| bridge_paint_menu( data->hwnd, style, ex_style )");
+        COMPARE_PART(window, "if (!bridge_move_frame( data, mask, &changes ))\n        XReconfigureWMWindow");
         const QString mouse = text(folder + "mouse.c"), wintab = text(folder + "wintab.c");
         QCOMPARE(mouse.count("    if (bridge_pointer_moved( root, event->time )) return TRUE;\n    pt = map_event_coords("), 2);
         COMPARE_PART(mouse, "        POINT at = bridge_cursor( winX, winY );\n        *pos = root_to_virtual_screen( at.x, at.y );");

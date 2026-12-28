@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4
+
+- The drawing and installer file pickers follow the desktop theme, including alternate rows and selections.
+- The hidden `.clip` file handler leaves Paint's window class to the Paint shortcut. On KDE the running launcher and Paint have separate icons.
+- Wine runner revision 12 keeps Paint 2.0.6's invisible helper windows and temporary menus out of the task switcher. Real dialogs remain attached to Paint. Title-bar drags can move the frame partly off screen on KDE with a mouse or pen.
+- To update an existing installation, run `./install`, select **Drawing tablet → Update pen fix** and reopen Paint from Bridge.
+
 ## 0.2.3
 
 - Bridge accepts signed-in Assets download links with a trailing slash and bracketed query parameters. It preserves the original link for Clip Studio and clears the query from Bridge’s process arguments while asking for confirmation.

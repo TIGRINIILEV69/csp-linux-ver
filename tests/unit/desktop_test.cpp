@@ -109,7 +109,7 @@ private slots:
                      + " asset %u\nNoDisplay=true\nMimeType=x-scheme-handler/clipstudio;\n");
         QCOMPARE(entry("csp-bridge-paint.desktop"),
                  "[Desktop Entry]\nType=Application\nTerminal=false\nName=Paint with CSP Bridge\nIcon=csp-bridge\nExec=" + start
-                     + " paint %f\nNoDisplay=true\nMimeType=application/x-wine-extension-clip;\nStartupWMClass=clipstudiopaint.exe\n");
+                     + " paint %f\nNoDisplay=true\nMimeType=application/x-wine-extension-clip;\n");
         QCOMPARE(readFile(sandbox->path("data/icons/hicolor/scalable/apps/csp-bridge.svg")), resource("mark.svg"));
         for (const char *name : {"applications/csp-bridge.desktop", "icons/hicolor/scalable/apps/csp-bridge.svg"})
             QCOMPARE(mode(sandbox->path("data/") + name), 0644);
@@ -131,6 +131,9 @@ private slots:
         qputenv("XDG_DATA_HOME", sandbox->path(folder).toUtf8());
         registerDesktop();
         addDirectShortcuts();
+        const QString paintClass = "StartupWMClass=clipstudiopaint.exe";
+        QVERIFY(entry("csp-paint-2.desktop").contains(paintClass));
+        QVERIFY(!entry("csp-bridge-paint.desktop").contains(paintClass));
         const QDir applications(sandbox->path(folder) + "/applications");
         QCOMPARE(applications.entryList(QDir::Files).size(), 5);
         const QString validator = QStandardPaths::findExecutable("desktop-file-validate", SystemPath.split(':'));

@@ -147,8 +147,10 @@ QString registerDesktop(bool replaceHandler)
                    "\n[Desktop Action Paint]\nName=Launch Paint\nExec=%1 paint").arg(program)}, program);
     write({AssetsHandler, "CSP Bridge • Clip Studio Assets", "asset %u",
            QString("NoDisplay=true\nMimeType=%1;").arg(AssetsScheme)}, program);
+    // The hidden file handler must not compete with Paint's own menu entry
+    // for the running window. Without a shortcut Wine supplies its icon.
     write({PaintEntry, "Paint with CSP Bridge", "paint %f",
-           QString("NoDisplay=true\nMimeType=%1;\nStartupWMClass=clipstudiopaint.exe").arg(ClipType)}, program);
+           QString("NoDisplay=true\nMimeType=%1;").arg(ClipType)}, program);
     replacePythonVersion(program);
 
     const QString types = paths().data + "/mime/packages";

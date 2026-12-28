@@ -171,7 +171,7 @@ void patch(const QString &source)
 {
     const QString driver = source + "/dlls/winex11.drv/";
     for (const QString &name : resources("driver"))
-        if (name.startsWith("wintab_"))
+        if (name.endsWith(".h"))
             replaceFile(driver + name, resource("driver/" + name), 0644);
     const Change shared{R"(#include "x11drv.h")", "#include \"x11drv.h\"\n#include \"wintab_shared.h\""};
 
@@ -206,8 +206,19 @@ void patch(const QString &source)
     // state, which can stay pressed after KWin takes the grab. Use win32u's
     // normal capture and WM_LBUTTONUP loop for pointer-driven caption moves.
     const QString move = "    case SC_MOVE:";
-    edit(driver + "window.c", {{move, move + R"(
-        if (hittest == HTCAPTION && getenv( "CSP_BRIDGE_WINDOWED" )) goto failed;)"}});
+    const QString managed = "    if (!managed_mode) return FALSE;";
+    const QString owner = "        owner = NtUserGetAncestor( owner, GA_ROOT );";
+    const QString skip = "        if (data->skip_taskbar || (ex_style & WS_EX_NOACTIVATE)";
+    const QString configure = "    XReconfigureWMWindow( data->display, data->whole_window, data->vis.screen, mask, &changes );";
+    edit(driver + "window.c", {
+        {"#include \"x11drv.h\"", "#include \"x11drv.h\"\n#include \"paint_window.h\""},
+        {managed, managed + "\n    if (bridge_paint_proxy( hwnd )) return FALSE;"},
+        {owner, owner + "\n        if (bridge_paint_proxy( owner )) owner = NtUserGetAncestor( owner, GA_ROOTOWNER );"},
+        {skip, skip + "\n            || bridge_paint_menu( data->hwnd, style, ex_style )"},
+        {move, move + R"(
+        if (hittest == HTCAPTION && getenv( "CSP_BRIDGE_WINDOWED" )) goto failed;)"},
+        {configure, "    if (!bridge_move_frame( data, mask, &changes ))\n    " + configure},
+    });
 
     const QString xinput = "#include <X11/extensions/XInput.h>";
     const QString attach = "static BOOL tablet_attach_queue( HWND owner )";

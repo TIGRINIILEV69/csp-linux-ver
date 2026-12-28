@@ -8,6 +8,10 @@
 //   hide              remove it again
 //   mask              print the X server's idea of the pressed pointer buttons
 //   panel             reserve a 30-pixel desktop panel below the work area
+//   at NAME X Y       check a window's position on the X server
+//   unmanaged NAME    check that a helper bypasses the window manager
+//   transient NAME PARENT   check WM_TRANSIENT_FOR
+//   skip|switchable NAME   check KDE's skip-switcher hint
 //
 // "moveresize" is printed when a client asks for an interactive move.
 #include <X11/Xatom.h>
@@ -23,7 +27,7 @@ namespace {
 
 Display *display;
 Window root, foreign;
-Atom active, moveresize, protocols, takeFocus, wmState;
+Atom active, moveresize, moveWindow, protocols, takeFocus, wmState, skipSwitcher;
 
 /// A window can close between two requests.
 int ignoreError(Display *, XErrorEvent *)
@@ -129,6 +133,33 @@ std::string run(const std::string &line)
         XSync(display, False);
         return "ok";
     }
+    if (words >> name) {
+        const Window target = find(name);
+        if (!target)
+            return "error";
+        XWindowAttributes attributes{};
+        if (what == "at" && words >> x >> y && XGetWindowAttributes(display, target, &attributes))
+            return attributes.x == x && attributes.y == y ? "ok" : "error";
+        if (what == "unmanaged" && XGetWindowAttributes(display, target, &attributes))
+            return attributes.override_redirect ? "ok" : "error";
+        Window owner;
+        if (what == "transient" && words >> name && XGetTransientForHint(display, target, &owner))
+            return owner == find(name) ? "ok" : "error";
+        if (what == "skip" || what == "switchable") {
+            Atom type;
+            int format;
+            unsigned long count, remaining;
+            unsigned char *data = nullptr;
+            if (XGetWindowProperty(display, target, atom("_NET_WM_STATE"), 0, 32, False, XA_ATOM,
+                                   &type, &format, &count, &remaining, &data) != Success)
+                return "error";
+            bool skip = false;
+            for (unsigned long i = 0; format == 32 && i < count; ++i)
+                skip |= reinterpret_cast<Atom *>(data)[i] == skipSwitcher;
+            XFree(data);
+            return skip == (what == "skip") ? "ok" : "error";
+        }
+    }
     return "error";
 }
 
@@ -148,6 +179,12 @@ void handle(const XEvent &event)
         activate(event.xclient.window);
     } else if (event.type == ClientMessage && event.xclient.message_type == moveresize) {
         std::cout << "moveresize" << std::endl;
+    } else if (event.type == ClientMessage && event.xclient.message_type == moveWindow) {
+        const auto &message = event.xclient;
+        if (message.data.l[0] == (StaticGravity | (3 << 8) | (1 << 12))) {
+            XMoveWindow(display, message.window, message.data.l[1], message.data.l[2]);
+            std::cout << "position " << message.data.l[1] << ' ' << message.data.l[2] << std::endl;
+        }
     } else if (event.type == ButtonPress) {
         std::cout << "foreign press" << std::endl;
     }
@@ -161,7 +198,7 @@ void announce()
     XStoreName(display, window, "rig-wm");
     setProperty(window, check, XA_WINDOW, {window});
     setProperty(root, check, XA_WINDOW, {window});
-    setProperty(root, atom("_NET_SUPPORTED"), XA_ATOM, {active, moveresize, check, atom("_NET_WM_STATE")});
+    setProperty(root, atom("_NET_SUPPORTED"), XA_ATOM, {active, moveresize, moveWindow, skipSwitcher, check, atom("_NET_WM_STATE")});
     XSelectInput(display, root, SubstructureRedirectMask | SubstructureNotifyMask);
     XSync(display, False);
 }
@@ -178,6 +215,8 @@ int main()
     root = DefaultRootWindow(display);
     active = atom("_NET_ACTIVE_WINDOW");
     moveresize = atom("_NET_WM_MOVERESIZE");
+    moveWindow = atom("_NET_MOVERESIZE_WINDOW");
+    skipSwitcher = atom("_KDE_NET_WM_STATE_SKIP_SWITCHER");
     protocols = atom("WM_PROTOCOLS");
     takeFocus = atom("WM_TAKE_FOCUS");
     wmState = atom("WM_STATE");

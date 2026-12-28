@@ -191,6 +191,24 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
     return DefWindowProcA(window, message, wParam, lParam);
 }
 
+/// Paint 2.0.6 uses transparent owners even for real dialogs. Its menus
+/// and dialogs have the same class but different frame styles.
+void paintPopups(WNDCLASSA type)
+{
+    type.lpszClassName = "742DEA58-ED6B-4402-BC11-20DFC6D08040-2D2FC079-EABA-46f4-9B20-A910FB25B322";
+    RegisterClassA(&type);
+    HWND proxy = CreateWindowExA(WS_EX_LAYERED, type.lpszClassName, "proxy", WS_POPUP, 0, 0, 1, 1,
+                                 canvas, nullptr, type.hInstance, nullptr);
+    SetLayeredWindowAttributes(proxy, 0, 0, LWA_ALPHA);
+    ShowWindow(proxy, SW_SHOW);
+    type.lpszClassName = "742DEA58-ED6B-4402-BC11-20DFC6D08040-6571DDC4-B3AA-45e4-9D35-57C0C1E90AD5";
+    RegisterClassA(&type);
+    ShowWindow(CreateWindowExA(0, type.lpszClassName, "menu", WS_POPUP, 1250, 250, 150, 100,
+                               proxy, nullptr, type.hInstance, nullptr), SW_SHOW);
+    ShowWindow(CreateWindowExA(0, type.lpszClassName, "dialog", WS_POPUP | WS_CAPTION, 1450, 250, 200, 150,
+                               proxy, nullptr, type.hInstance, nullptr), SW_SHOW);
+}
+
 /// Hands the commands to the thread that owns the windows.
 DWORD WINAPI readCommands(void *)
 {
@@ -234,6 +252,8 @@ int main()
     else
         canvas = create("canvas", 100, 100, 800, 600, nullptr);
     ShowWindow(canvas, SW_SHOW);
+    if (full && !panel)
+        paintPopups(type);
     if (panel) {
         // Paint first shows a small frame, then restores its saved workspace.
         Sleep(600);

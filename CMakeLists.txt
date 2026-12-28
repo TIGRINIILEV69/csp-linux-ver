@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(csp-bridge VERSION 0.2.3 LANGUAGES C CXX)
+project(csp-bridge VERSION 0.2.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,7 +27,7 @@ target_link_libraries(core PUBLIC Qt6::Core Qt6::Network Qt6::Sql)
 # The driver files are data here. They are compiled into Wine on the user's machine.
 qt_add_resources(core bridge PREFIX / BASE resources FILES resources/landscape.svg resources/mark.svg)
 qt_add_resources(core driver PREFIX /
-  FILES extras/paint-desktop/paint-window.cpp driver/probe.cpp driver/wintab_click.h driver/wintab_device.h driver/wintab_shared.h
+  FILES extras/paint-desktop/paint-window.cpp driver/paint_window.h driver/probe.cpp driver/wintab_click.h driver/wintab_device.h driver/wintab_shared.h
         driver/wintab_stats.h driver/wintab_xi2.h)
 
 add_library(ui STATIC

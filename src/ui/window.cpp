@@ -70,6 +70,18 @@ Window::Window(const Profile &profile) : profile(profile)
     resize(1110, 735);
     auto *main = new QWidget;
     main->setObjectName("main");
+    // File pickers are children of the window, outside this widget. Let KDE
+    // supply their entire palette, including alternate rows and selections.
+    QPalette palette(QColor("#ffffff"));
+    palette.setColor(QPalette::Window, QColor("#f7f7f5"));
+    palette.setColor(QPalette::Text, QColor("#22232f"));
+    palette.setColor(QPalette::WindowText, QColor("#22232f"));
+    palette.setColor(QPalette::ButtonText, QColor("#22232f"));
+    palette.setColor(QPalette::AlternateBase, QColor("#f0f0f5"));
+    palette.setColor(QPalette::Highlight, QColor("#414cab"));
+    palette.setColor(QPalette::HighlightedText, Qt::white);
+    main->setPalette(palette);
+    main->setStyleSheet(Style);
     setCentralWidget(main);
     auto *root = row({navigation()}, 0);
     main->setLayout(root);
@@ -506,13 +518,6 @@ int runInterface(const Profile &profile, const QString &action, const QString &a
         prepareWebView();
     Application application;
     QApplication::setWindowIcon(icon("mark", {}, 64));
-    QApplication::setStyle("Fusion");
-    QPalette palette = QApplication::palette();
-    for (const auto &[role, color] : {std::pair{QPalette::Window, "#f7f7f5"}, {QPalette::Base, "#ffffff"}, {QPalette::Text, "#22232f"},
-                                      {QPalette::WindowText, "#22232f"}, {QPalette::Button, "#ffffff"}, {QPalette::ButtonText, "#22232f"}})
-        palette.setColor(role, QColor(color));
-    QApplication::setPalette(palette);
-    application.app.setStyleSheet(Style);
     if (action == "asset") {
         try {
             // Browsers can retry the same link while the first prompt is open.

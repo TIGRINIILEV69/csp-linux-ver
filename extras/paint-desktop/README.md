@@ -1,6 +1,6 @@
 # Paint desktop shortcut for KDE Wayland
 
-Use this optional shortcut with CSP Bridge 0.2.3, Clip Studio Paint 2.0.6, Wine 11.23, pen driver revision 11 and Xwayland. The regular Bridge installer and application menu stay unchanged.
+Use this optional shortcut with CSP Bridge 0.2.4, Clip Studio Paint 2.0.6, Wine 11.23, pen driver revision 12 and Xwayland. The regular Bridge installer and application menu stay unchanged.
 
 Start a new Paint session from the desktop shortcut. The wrapper passes the drawing path to Bridge, which chooses the Wine runner. If Paint is already running, the wrapper forwards the request without starting another helper.
 

@@ -32,7 +32,7 @@ If sign-in or a page fails, choose **Open in browser**. Use **Browser link** to 
 
 ## Pressure and position
 
-For Paint 2.0.6 with revision 11, launch Paint directly from Bridge for a movable window. The [optional desktop shortcut](extras/paint-desktop/README.md) also shows a mouse crosshair when the canvas cursor disappears.
+For Paint 2.0.6 with revision 12, launch Paint directly from Bridge for a movable window. The [optional desktop shortcut](extras/paint-desktop/README.md) also shows a mouse crosshair when the canvas cursor disappears.
 
 Connect the display and USB data cables before starting Paint. Open **Drawing tablet**, refresh the device list and test light and firm strokes. The readout tests Linux input. A mouse click reports no pressure. On KDE Wayland, select the pen and the screen under its tip, then choose **Apply**. The confirmation shows the prior assignment. This is a desktop-wide setting, and you can reselect the old assignment to undo it.
 
@@ -61,6 +61,8 @@ Revision 9 fixes going back to the mouse after using the pen. KDE and GNOME show
 Revision 10 uses Wine’s own title-bar drag handling for Paint 2.0.6. A startup helper built when wineg++ is available restores a maximized frame and reduces a monitor-sized frame to 90% of the work area. Smaller windows keep their size. To keep the original window behavior for one launch, use `CSP_BRIDGE_WINDOWED=0 csp-bridge paint`.
 
 Revision 11 waits for Paint to load its workspace and also recognizes a window that fills the space above a KDE panel. On a 1920×1080 display with a 30-pixel panel, that window starts at 1728×945. You can move it by dragging the title bar with the mouse or pen.
+
+Revision 12 lets you drag Paint partly past the screen edges on KDE. It keeps Paint's invisible helper windows and temporary menus out of Alt+Tab. Dialogs such as **New** stay linked to the editor. With Bridge and Paint both open, expect one task for each. The hidden file handler no longer overrides Paint's own icon.
 
 To update an existing installation, select **Drawing tablet → Update pen fix**, then reopen Paint from Bridge. For a single launch with the older input path, run `CSP_BRIDGE_XI2=0 csp-bridge paint`.
 

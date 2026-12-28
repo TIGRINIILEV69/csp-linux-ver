@@ -39,7 +39,7 @@ const QHash<QString, const char *> &iconPaths()
 
 const char Style[] = R"(
 QWidget {font-family:"Noto Sans","DejaVu Sans",sans-serif;font-size:14px;color:#262734;}
-QMainWindow, #main {background:#f7f7f5;}
+#main {background:#f7f7f5;}
 #rail {background:#20222c;}
 #brand {color:white;font-size:19px;font-weight:700;}
 #foot {color:#b4b6c1;font-size:12px;}

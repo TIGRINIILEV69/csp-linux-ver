@@ -358,7 +358,7 @@ private slots:
     void builtInFiles()
     {
         QCOMPARE(resources("driver"),
-                 QStringList({"probe.cpp", "wintab_click.h", "wintab_device.h", "wintab_shared.h", "wintab_stats.h", "wintab_xi2.h"}));
+                 QStringList({"paint_window.h", "probe.cpp", "wintab_click.h", "wintab_device.h", "wintab_shared.h", "wintab_stats.h", "wintab_xi2.h"}));
         QVERIFY(resource("mark.svg").contains("<svg"));
         QVERIFY(resource("landscape.svg").contains("<svg"));
     }

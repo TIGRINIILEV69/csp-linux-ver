@@ -9,8 +9,10 @@
 #include "window.h"
 
 #include <QDesktopServices>
+#include <QFileDialog>
 #include <QLibrary>
 #include <QPointingDevice>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -423,6 +425,35 @@ private slots:
         Answers answers({press(Ok)});
         combo->setCurrentIndex(1);
         COMPARE_PART(answers.seen.value(0), "CSP Bridge: Cannot ");
+    }
+
+    void fileDialogKeepsDesktopColors()
+    {
+        installEverything();
+        const QPalette original = QApplication::palette();
+        const auto restore = qScopeGuard([&] { QApplication::setPalette(original); });
+        QPalette dark = original;
+        dark.setColor(QPalette::Base, QColor("#151719"));
+        dark.setColor(QPalette::AlternateBase, QColor("#202326"));
+        dark.setColor(QPalette::Text, Qt::white);
+        dark.setColor(QPalette::Highlight, QColor("#184054"));
+        dark.setColor(QPalette::HighlightedText, Qt::white);
+        QApplication::setPalette(dark);
+
+        Window window(*profile);
+        window.show();
+        QCOMPARE(window.centralWidget()->palette().color(QPalette::Window), QColor("#f7f7f5"));
+        Answers answers({[&](QDialog *dialog) {
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            QVERIFY(qobject_cast<QFileDialog *>(dialog));
+            const auto views = dialog->findChildren<QAbstractItemView *>();
+            QVERIFY(!views.isEmpty());
+            for (auto *view : views)
+                for (auto role : {QPalette::Base, QPalette::AlternateBase, QPalette::Text, QPalette::Highlight, QPalette::HighlightedText})
+                    QCOMPARE(view->palette().color(role), dark.color(role));
+        }});
+        QVERIFY(click(window, "Open file"));
+        QCOMPARE(answers.seen, QStringList("Open in Paint"));
     }
 
     void launch()
