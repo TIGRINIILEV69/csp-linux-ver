@@ -345,7 +345,7 @@ static void stroke_keeps_its_window(void) {
     button(STYLUS, 1, FALSE, TRUE);
     PACKETS("");
     foreground = PALETTE;
-    disabled = CANVAS;                          /* A dialog is open. */
+    disabled = CANVAS;                          /* A dialogue is open. */
     motion(STYLUS, 300, 400, 7, 12);
     button(STYLUS, 1, TRUE, TRUE);
     PACKETS("");

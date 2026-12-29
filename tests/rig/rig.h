@@ -56,7 +56,7 @@ private:
 struct Options {
     bool workaround = true;  // CSP_BRIDGE_XI2
     bool windowed = false;  // use the Paint 2.0 title bar workaround
-    bool desktop = false;   // use Paint’s main window class and common Save As dialog
+    bool desktop = false;   // use Paint’s main window class and common Save As dialogue
     bool ownFrame = false;  // draw the title bar and the frame in the client area, as Paint does
     bool application = true; // start the test application
 };

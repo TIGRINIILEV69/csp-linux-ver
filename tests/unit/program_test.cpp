@@ -133,13 +133,13 @@ private slots:
         QTest::newRow("home without a screen") << QStringList() << noScreen;
         QTest::newRow("assets without a screen") << QStringList("assets") << noScreen;
         QTest::newRow("repair") << QStringList("repair") << "Finish installation before repairing it.";
-        QTest::newRow("backup") << QStringList("backup") << "Open Paint once and close it to initialize your material library.";
+        QTest::newRow("backup") << QStringList("backup") << "Open Paint once and close it to initialise your material library.";
         QTest::newRow("installer") << QStringList({"install", "/missing.exe"}) << "Cannot find /missing.exe."; // wine-10.0 can do without pens.
         QTest::newRow("register") << QStringList("register") << "Bridge needs xdg-utils for browser links and drawing files. Install xdg-utils using your distribution’s package manager.";
         QTest::newRow("shortcuts") << QStringList("shortcuts") << "Bridge needs xdg-utils for browser links and drawing files. Install xdg-utils using your distribution’s package manager.";
         QTest::newRow("pen-fix") << QStringList("pen-fix") << "Missing build tools: gcc, g++, make, bison, flex, pkg-config, tar, xz, strip, MinGW-w64. "
                                                                  "Install a C++ compiler, MinGW-w64 for 32 and 64 bits and the development files Wine "
-                                                                 "needs. The README has a list.";
+                                                                 "needs. The installation guide has a list.";
     }
     void errors()
     {

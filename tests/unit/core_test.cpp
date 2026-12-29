@@ -304,7 +304,7 @@ private slots:
         timer.start();
         const QString code = "echo $$ > pid; PATH='" + SystemPath + "' exec sleep 20";
         QCOMPARE(problem([&] { command({"/bin/sh", "-c", code}, {.folder = sandbox->home(), .seconds = 1}); }),
-                 "sh timed out. Check for an open dialog.");
+                 "sh timed out. Check for an open dialogue.");
         QVERIFY(timer.elapsed() < 10000);
         QVERIFY(!QFileInfo::exists("/proc/" + readFile(sandbox->path("pid")).trimmed()));
     }
@@ -838,7 +838,7 @@ private slots:
         qputenv("BRIDGE_TEST_PART", "application");
         const pid_t pid = pid_t(profile->start("paint"));
         const auto stop = qScopeGuard([pid] { kill(pid, SIGKILL); });
-        QCOMPARE(processFile(pid, "comm"), "wine\n");
+        QTRY_COMPARE(processFile(pid, "comm"), "wine\n"); // Linux reports the start just before it changes the name.
         QVERIFY(getsid(pid) != getsid(0)); // Closing the terminal does not close Paint.
         QTRY_VERIFY(profile->running()); // Linux shows the name before the arguments.
         QVERIFY(!Profile("3.0").running());
@@ -1350,7 +1350,7 @@ private slots:
 
     void severalWineUsers()
     {
-        QCOMPARE(problem([&] { userData(*profile); }), "Open Paint once and close it to initialize your material library.");
+        QCOMPARE(problem([&] { userData(*profile); }), "Open Paint once and close it to initialise your material library.");
         sandbox->write(library("CELSYS/test.sut", "noah"));
         QCOMPARE(userData(*profile), profile->drive + "/users/noah/AppData/Roaming/CELSYSUserData");
         // A link to somewhere else is not a library of this prefix.

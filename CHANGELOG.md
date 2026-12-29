@@ -4,11 +4,11 @@
 
 Ready for more than one computer: Bridge now works on every current x86-64 distribution.
 
-- Paint fills the screen. A maximized window left a gap of 4 pixels in which the desktop showed, and the full screen mode of the window manager left a frame on all sides. Bridge also no longer starts Paint at 90% of the screen. It opens maximized or at the size you chose.
+- Paint fills the screen. A maximised window left a gap of 4 pixels in which the desktop showed, and the full screen mode of the window manager left a frame on all sides. Bridge also no longer starts Paint at 90% of the screen. It opens maximised or at the size you chose.
 - Pen support needs no switch any more. `./install` builds it, and Bridge builds it in the background if it is missing, older than Bridge, or if an update of the system’s Wine has changed the files it was made for. The button on the tablet page is gone.
 - Pen support works with any distribution and any version of Wine, or without Wine. Where the changed driver does not fit, Bridge builds a complete private Wine 11.23.
 - The picture on the Home page keeps its proportions at every window size.
-- **Drawing tablet** lists the connected tablets with their features, recognizes them by libwacom’s names and says so if Linux has no pen for a tablet. It opens the tablet settings of GNOME and Cinnamon as well as those of KDE.
+- **Drawing tablet** lists the connected tablets with their features, recognises them by libwacom’s names and says so if Linux has no pen for a tablet. It opens the tablet settings of GNOME and Cinnamon as well as those of KDE.
 - New **Account** page for the account, public profile, downloads, sign-in help and devices. Store, help and account pages open in your language if CELSYS has it.
 - **Remove CSP Bridge** and `csp-bridge unregister` remove the launcher and give links and drawings back to the previous programs. Paint and your data stay.
 - If a package is missing, Bridge shows the command that installs it on Arch, Debian, Ubuntu, Fedora or openSUSE. `./install --packages` does the same for building Bridge.
@@ -21,15 +21,15 @@ Ready for more than one computer: Bridge now works on every current x86-64 distr
 
 ## 0.2.5
 
-- Paint’s standard **Save As** dialog opens larger with a copyable folder path, sidebar shortcuts, larger text and a detailed file list. Resizing carries over within a session.
-- Drag the Paint 2.0.6 title bar to the top to maximize, or to either side for half of the work area. Drag away to restore the floating size. Mouse and pen use the same release handling.
+- Paint’s standard **Save As** dialogue opens larger with a copyable folder path, sidebar shortcuts, larger text and a detailed file list. Resizing carries over within a session.
+- Drag the Paint 2.0.6 title bar to the top to maximise, or to either side for half of the work area. Drag away to restore the floating size. Mouse and pen use the same release handling.
 - Both changes use private Wine runner revision 13. Run `./install`, reopen Bridge, select **Drawing tablet → Update pen fix** and restart Paint.
 
 ## 0.2.4
 
 - The drawing and installer file pickers follow the desktop theme, including alternate rows and selections.
 - The hidden `.clip` file handler leaves Paint's window class to the Paint shortcut. On KDE the running launcher and Paint have separate icons.
-- Wine runner revision 12 keeps Paint 2.0.6's invisible helper windows and temporary menus out of the task switcher. Real dialogs remain attached to Paint. Title-bar drags can move the frame partly off screen on KDE with a mouse or pen.
+- Wine runner revision 12 keeps Paint 2.0.6's invisible helper windows and temporary menus out of the task switcher. Real dialogues remain attached to Paint. Title-bar drags can move the frame partly off screen on KDE with a mouse or pen.
 - To update an existing installation, run `./install`, select **Drawing tablet → Update pen fix** and reopen Paint from Bridge.
 
 ## 0.2.3
@@ -42,7 +42,7 @@ Ready for more than one computer: Bridge now works on every current x86-64 distr
 
 - Repeated launcher requests reuse the running window. Repeated links for a material share one confirmation while it is open.
 - Assets uses the default browser for shopping and social sign-in. The optional embedded store retains cookies and a disk cache.
-- **Downloads** distinguishes the installed release’s local catalog from account history. Installed releases have a check mark.
+- **Downloads** distinguishes the installed release’s local catalogue from account history. Installed releases have a check mark.
 - Private Wine driver revision 10 handles Paint 2.0.6 title-bar drags in Wine and restores a movable startup window when built with wineg++. Choose **Drawing tablet → Update pen fix** and reopen Paint from Bridge.
 
 ## 0.2.1
@@ -70,7 +70,7 @@ CSP Bridge is now a C++ program instead of a Python archive. Run `./install` to 
 
 - The launcher, the window, the observer and the simulated pen display are C++20 with Qt 6.6 or later, built with CMake. Python and PyQt6 are no longer needed.
 - The files `driver/wintab_*.h` stay C, because they are compiled as part of Wine's own C driver. The test that runs them against a scripted X server is C for the same reason.
-- The embedded catalog is a separate module, `csp-bridge-web.so`. Commands and the observer start without loading Qt WebEngine. If the module is missing or from another version, the catalog opens in your browser.
+- The embedded catalogue is a separate module, `csp-bridge-web.so`. Commands and the observer start without loading Qt WebEngine. If the module is missing or from another version, the catalogue opens in your browser.
 - The program is built for the Qt version of the computer. The portable `csp-bridge.pyz` is gone, and `register` removes an installed one.
 - `csp-bridge shortcuts` replaces the scripts `install-shortcuts` and `launch-csp`. `register` updates menu entries that still use the old script.
 - KDE's pens are read over D-Bus directly. `gdbus` is no longer needed.
@@ -119,7 +119,7 @@ Every item was reproduced with the revision 6 driver in real Wine 11.23 and Xway
 | The first stroke after another application had no Wintab button | The button state is followed at all times | `test_stroke_that_activates_the_application` |
 | A recovered click on a palette hit the canvas behind it | The X server names the window under the pen | `test_pen_presses_a_palette_button_over_the_canvas` |
 | Taps on another application's window on top of Paint also clicked the canvas | Same | `test_no_click_through_another_application` |
-| A second Wintab context, such as a dialog's, stopped pressure on the canvas for good | All windows with a context are tracked | `test_second_context_does_not_steal_the_pen` |
+| A second Wintab context, such as a dialogue's, stopped pressure on the canvas for good | All windows with a context are tracked | `test_second_context_does_not_steal_the_pen` |
 | The eraser end used the old path, with a different button number | It works like the tip | `test_eraser_and_pen` |
 | Recovered clicks were up to one pixel off | The scaling is rounded correctly | `test_pen_click` |
 

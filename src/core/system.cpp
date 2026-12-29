@@ -85,7 +85,7 @@ QString installHint(Packages packages, const System &system)
         return "Install Wine with support for 32-bit programs using your distribution’s package manager.";
     case Packages::Pens:
         return "Install a C++ compiler, MinGW-w64 for 32 and 64 bits and the development files Wine needs. "
-               "The README has a list.";
+               "The installation guide has a list.";
     default:
         return "Install xdg-utils using your distribution’s package manager.";
     }
