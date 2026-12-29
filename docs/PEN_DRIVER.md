@@ -16,7 +16,7 @@ This happens without asking: during `./install`, before Paint is installed, and 
 
 `csp-bridge pen-fix complete` builds the complete one even where the changed files would do. `CSP_BRIDGE_SYSTEM_WINE=1 csp-bridge paint` starts Paint once with the system's Wine. Wine versions cannot share a running Wine folder, so close Paint and Clip Studio first.
 
-The [source of Wine 11.23](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz) is checked against a fixed SHA-256. The steps are in `src/core/pendriver.cpp`. The complete Wine runs 32-bit programs without any 32-bit libraries of the system. Building needs a C++ compiler, make, bison, flex, a compiler for Windows programs (MinGW-w64 for 32 and 64 bits, or Clang with LLD) and development files. If something is missing, Bridge names it together with the command for Arch, Debian, Ubuntu, Fedora and openSUSE. For other distributions the lists in `src/core/system.cpp` are a good start.
+The [source of Wine 11.23](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz) is checked against a fixed SHA-256. The steps are in `src/core/pendriver.cpp`. The complete Wine runs 32-bit programs without any 32-bit libraries of the system. Building needs a C++ compiler, make, bison, flex, a compiler for Windows programs (MinGW-w64 for 32 and 64 bits, or Clang with LLD) and development files. If something is missing, Bridge names it together with the command for Arch, Debian, Ubuntu, Fedora and openSUSE. For other distributions the names in [`resources/packages`](../resources/packages) are a good start.
 
 Bridge distributes no compiled Wine.
 

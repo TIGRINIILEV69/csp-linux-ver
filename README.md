@@ -1,99 +1,75 @@
+<div align="center">
+
+<img src="resources/mark.svg" alt="CSP Bridge logo" width="96">
+
 # CSP Bridge
 
-Clip Studio Paint on Linux, with working pen pressure. CSP Bridge installs the Windows version under Wine, repairs the parts of Wine that drawing tablets need, and connects the official [Clip Studio Assets](https://assets.clip-studio.com/) store and your Clip Studio account.
+**Clip Studio Paint on Linux, with working pen pressure.**
 
-![The Home page of CSP Bridge](docs/home.png)
+[![Build](https://github.com/TIGRINIILEV69/csp-linux-ver/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/TIGRINIILEV69/csp-linux-ver/actions/workflows/build.yml)
+[![License: AGPL v3+](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+![Platform: Linux](https://img.shields.io/badge/platform-Linux-lightgrey)
 
-CSP Bridge is an independent project. CELSYS neither makes nor supports it. You need your own license or the trial of Clip Studio Paint. No software, account or material of CELSYS is part of this repository.
+[Installation](#installation) · [Documentation](#documentation) · [Report a bug](https://github.com/TIGRINIILEV69/csp-linux-ver/issues) · [Changelog](CHANGELOG.md)
 
-## What it does
+<img src="docs/home.png" alt="The Home page of CSP Bridge" width="800">
 
-- **Installs Paint** straight from CELSYS into its own Wine environment. Several releases can live side by side.
-- **Makes pens work.** Pressure, tilt and eraser, no lost stroke or click when you switch between pen and mouse, and a window that fills the screen without a gap. Bridge builds the corrected Wine for this on your computer, without any setting.
-- **Tablets.** Recognizes tablets from Wacom, Huion, Gaomon, XP-Pen, UGEE, Veikk and others, tests their pressure, and on KDE maps the pen to a screen.
-- **Assets.** Browse the store in your browser or inside Bridge. *Download* on the website hands the material to Clip Studio.
-- **Account.** Direct ways to your account, profile, downloads and device list.
-- **Backups** of your brushes, materials and settings.
+</div>
 
-## Requirements
+## About
 
-| | |
-| --- | --- |
-| Computer | 64-bit Intel or AMD processor, 4 GiB of free space for Paint, 3 GiB more while pen support is built |
-| System | A distribution with Qt 6.4 or later: Arch, CachyOS, Debian 13, Ubuntu 24.04, Linux Mint 22, Fedora, openSUSE Tumbleweed and their relatives |
-| Desktop | Any, on Wayland (with Xwayland) or X11. The pen was tested most on KDE Plasma and GNOME |
-| Tablet | One that Linux supports. If the pen moves the cursor and the pad in Bridge shows pressure, it works in Paint |
+CSP Bridge installs the Windows version of Clip Studio Paint on Linux and starts it like any other app. It uses [Wine](https://www.winehq.org) and fixes the parts of it that get in the way of drawing.
 
-You do not need to install Wine. Bridge brings its own unless the one of your distribution fits.
+## Features
 
-## Install
+- **Easy setup:** downloads Paint from CELSYS and installs it for you
+- **Working pens:** pressure, tilt and eraser, and switching between pen and mouse
+- **Many tablets:** Wacom, Huion, Gaomon, XP-Pen, UGEE, Veikk and others that Linux supports
+- **Clip Studio Assets:** download brushes and 3D models from the official store
+- **Your account:** quick links to your profile, downloads and devices
+- **Backups:** save and restore your brushes, materials and settings
 
-```sh
-git clone https://github.com/TIGRINIILEV69/csp-linux-ver.git
-cd csp-linux-ver
-./install --packages   # prints the command that installs what is needed. Run that command.
-./install              # as your normal user, without sudo
-```
+## Installation
 
-The second step also builds pen support. It takes from a few minutes to an hour, depending on the processor and on whether the Wine of your distribution fits. Then open **CSP Bridge** in the application menu:
+You need a 64-bit PC with Arch, Debian 13, Ubuntu 24.04, Linux Mint 22, Fedora, openSUSE Tumbleweed or a distribution based on one of them.
 
-1. **Home → Install Paint.** Select the release that your license covers. Version 2.0.6 is the one that was tested. The others are experimental.
-2. **Launch Paint.** To try it without a license, choose the trial. You sign in and activate in Paint or Clip Studio yourself.
-3. In Paint, check that **File → Preferences → Tablet** is set to **Wintab**.
+1. Get the code and print the command that installs the needed packages:
 
-[docs/GUIDE.md](docs/GUIDE.md) explains the store, pen settings, backups, diagnostics and where everything is stored.
+   ```sh
+   git clone https://github.com/TIGRINIILEV69/csp-linux-ver.git
+   cd csp-linux-ver
+   ./install --packages
+   ```
 
-## Update and remove
+2. Run the printed command.
+3. Install Bridge as your normal user, without `sudo`:
 
-To update, run `git pull && ./install` in the same folder and restart Bridge and Paint. Your installations, settings and backups stay. If an update of your distribution changes its Wine, Bridge adapts pen support by itself.
+   ```sh
+   ./install
+   ```
 
-To remove Bridge, choose **Installation → Remove CSP Bridge** or run `~/.local/share/csp-bridge/csp-bridge unregister`. This keeps Paint, your materials and backups and tells you where they are.
+The last step can take from a few minutes to an hour. See the [installation guide](docs/INSTALL.md) for requirements, updating and removing.
 
-## If something does not work
+## Usage
 
-| Problem | Try this |
-| --- | --- |
-| Bridge does not build | Run the command from `./install --packages`. The message above it names what is missing. |
-| "No tablet found" | Reconnect the tablet. Pair it first if it uses Bluetooth. For models that Linux does not support, [OpenTabletDriver](https://opentabletdriver.net) can help. |
-| The pad in Bridge shows no pressure | The problem is outside of Paint: check the tablet settings of your desktop, and remove the manufacturer's driver if you installed one. |
-| The pad works, Paint has no pressure | **Drawing tablet** should say that pen support is ready. Start Paint from Bridge or its menu entry, and check that its tablet service is Wintab and that the brush uses pen pressure. |
-| Strokes are offset | Select the right screen for the pen. In Paint, try *Use mouse mode in tablet driver settings*. More in the [guide](docs/GUIDE.md#pressure-and-position). |
-| Pen support is not ready | **Drawing tablet** shows the reason, usually missing packages with the command that installs them. Then launch Paint again. |
-| Something else | Choose **Installation → Start diagnostics**, repeat the problem and open an issue with the log. It contains no strokes, pictures, names or links. |
+1. Open **CSP Bridge** from your application menu.
+2. Click **Install Paint**. Version 2.0.6 is the tested one.
+3. Click **Launch Paint** and sign in, or start the trial.
 
-## Known limits
+## Documentation
 
-- Clip Studio's own store page can stay empty under Wine. Use the store in your browser or in Bridge.
-- Paint for Windows does not follow the display scaling of Linux. On high-resolution screens, choose a larger interface in Paint’s own preferences.
-- Touch gestures and tablet buttons are what your desktop makes of them. Assign keyboard shortcuts there.
+- [Installation](docs/INSTALL.md): requirements, setup, updating, removing
+- [User guide](docs/GUIDE.md): store, account, tablet settings, backups, files, privacy
+- [Troubleshooting](docs/TROUBLESHOOTING.md): common problems, known limits, diagnostics
+- [Pen support](docs/PEN_DRIVER.md): what Bridge changes in Wine, and why
+- [Testing](docs/TESTING.md): automatic tests and the checklist for real tablets
 
-## Privacy
+## Contributing
 
-Bridge has no telemetry and no account of its own. It downloads the installer from CELSYS and Wine from WineHQ, checks fixed checksums where they exist, and opens the pages that you choose. Passwords are only entered on the pages and in the apps of CELSYS. Diagnostics are off by default and stay on your computer.
-
-## Development
-
-```sh
-cmake -S . -B build
-cmake --build build --parallel
-ctest --test-dir build --parallel 8
-```
-
-The tests need neither Paint, Wine nor a tablet. [docs/TESTING.md](docs/TESTING.md) describes them, including a simulated pen display for the Wine driver, and has a checklist for real tablets. [docs/PEN_DRIVER.md](docs/PEN_DRIVER.md) explains the changes to Wine.
-
-| Folder | Contents |
-| --- | --- |
-| `src/core` | Everything that works without a display: `runtime` for downloads, Wine setup and starting apps, `pendriver` for building the corrected Wine, `tablets` for detection, `system` for distributions, `desktop` for menu entries and handlers, `library` for backups, `diagnostics` for the observer, `links` for official addresses |
-| `src/ui` | The window and its pages, KDE's pens and displays |
-| `src/web` | The store inside Bridge, a separate module that is only loaded when needed |
-| `driver` | C code that becomes part of Wine on the user's computer |
-| `extras` | An optional desktop shortcut for KDE |
-| `tests` | Unit tests and the simulated pen display |
+Bug reports, tablet test results and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test.
 
 ## License
 
-Copyright © 2026 the CSP Bridge authors.
+[AGPL-3.0-or-later](LICENSE) © 2026 the CSP Bridge authors. Parts adapted from Wine are listed in [CONTRIBUTING.md](CONTRIBUTING.md#licenses).
 
-CSP Bridge is free software under the [GNU Affero General Public License](LICENSE), version 3 or any later version. It comes without any warranty. `driver/desktop/save.rc` is adapted from Wine and also available under the GNU Lesser General Public License, version 2.1 or later. Pen support is compiled on your computer from the source code of [Wine](https://www.winehq.org), which has the same license.
-
-CLIP STUDIO PAINT and CLIP STUDIO are trademarks of CELSYS, Inc. Wine, Wacom, Huion, XP-Pen and other names belong to their owners.
+CSP Bridge is an independent project, not made or supported by CELSYS. You need your own Clip Studio Paint license or the trial. CLIP STUDIO PAINT and CLIP STUDIO are trademarks of CELSYS, Inc. Other names belong to their owners.

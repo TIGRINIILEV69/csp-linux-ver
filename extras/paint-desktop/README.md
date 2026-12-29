@@ -11,7 +11,7 @@ The window class and pointer device names depend on the Paint version and Xwayla
 
 ## Recreate the shortcut
 
-[Install Bridge and Paint](../../README.md#install) first. Use the 2.0 profile. If the Paint menu entry is missing, run `~/.local/share/csp-bridge/csp-bridge shortcuts`. The build uses wineg++, g++, X11, XFixes and Xi development files. The shortcut also needs pgrep, xdg-user-dir and desktop-file-utils.
+[Install Bridge and Paint](../../docs/INSTALL.md) first. Use the 2.0 profile. If the Paint menu entry is missing, run `~/.local/share/csp-bridge/csp-bridge shortcuts`. The build uses wineg++, g++, X11, XFixes and Xi development files. The shortcut also needs pgrep, xdg-user-dir and desktop-file-utils.
 
 Run these commands from this directory. They keep a backup of an existing desktop shortcut on the first install.
 
