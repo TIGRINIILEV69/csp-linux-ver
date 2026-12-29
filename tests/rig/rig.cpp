@@ -144,6 +144,8 @@ Rig::Rig(const QString &wine, const QString &prefix, const Options &options) : f
     environment.insert("CSP_BRIDGE_XI2", options.workaround ? "1" : "0");
     if (options.windowed)
         environment.insert("CSP_BRIDGE_WINDOWED", "1");
+    if (options.ownFrame)
+        environment.insert("RIG_OWN_FRAME", "1");
     if (options.desktop) {
         manage("panel"); // Wine reads the work area when it starts.
         environment.insert("CSP_BRIDGE_SAVE", "1");
@@ -179,7 +181,7 @@ void Rig::send(const QStringList &commands)
 
 QString Rig::manage(const QString &command)
 {
-    const QStringList lines = ask(*manager, command, {"ok", "error", "mask"});
+    const QStringList lines = ask(*manager, command, {"ok", "error", "mask", "look"});
     return lines.isEmpty() ? QString() : lines.last();
 }
 

@@ -1,4 +1,4 @@
-// Tablet page: a pressure test, KDE screen mapping and the pen fix.
+// Tablet page: connected tablets, the screen under the pen and a pressure test.
 #pragma once
 
 #include "design.h"
@@ -21,6 +21,9 @@ struct ScreenChoices {
     QString warning;
 };
 ScreenChoices screenChoices(const QList<Display> &screens, const kde::Displays &displays);
+
+/// Titles and commands of this desktop's own settings.
+QList<std::pair<QString, QStringList>> settingsPages();
 
 /// A drawing area. Strokes go into a picture, so a long test does not slow down the next one.
 class Pad : public QWidget {
@@ -48,19 +51,18 @@ class Tablet : public QWidget {
 public:
     Tablet();
     void refresh();
-    /// Only the state of the pen fix.
-    void refreshFix();
-
-signals:
-    void fixRequested();
+    /// The state of the private Wine for pens.
+    void showSupport(const QString &text);
 
 private:
     void showMapping();
     void applyMapping();
 
+    QLabel *devices;
+    QWidget *mapping;
     Combo *pen, *screen;
-    QPushButton *apply, *fix;
-    QLabel *warning, *fixNote;
+    QPushButton *apply;
+    QLabel *warning, *support;
 };
 
 } // namespace bridge

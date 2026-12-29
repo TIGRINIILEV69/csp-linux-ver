@@ -193,14 +193,14 @@ private slots:
 
     void remembersSession()
     {
-        QVERIFY(load(AssetsPage));
+        QVERIFY(load(assetsPage()));
         run("document.cookie = 'login=test; SameSite=Lax; Secure'");
         web.reset();
         web = createWebView({.link = [](const QString &) {}, .problem = [](const QString &) {},
                              .address = [](const QUrl &) {}, .progress = [](int) {},
                              .loaded = [this](bool ok) { loaded += ok; }});
         trustTheSite(view()->page());
-        QVERIFY(load(AssetsPage));
+        QVERIFY(load(assetsPage()));
         run("document.title = document.cookie");
         QTRY_VERIFY(view()->title().contains("login=test"));
     }
@@ -244,12 +244,12 @@ private slots:
         QCOMPARE(progress.first(), 0);
         QVERIFY(progress.contains(100));
         QCOMPARE(progress.last(), -1);
-        QVERIFY(load(AssetsPage));
+        QVERIFY(load(assetsPage()));
         loaded.clear();
         web->back();
         QTRY_COMPARE(view()->url(), QUrl(Detail));
         web->forward();
-        QTRY_COMPARE(view()->url(), QUrl(AssetsPage));
+        QTRY_COMPARE(view()->url(), QUrl(assetsPage()));
         const auto count = [&] { return site->requests.count("assets.clip-studio.com/en-us/"); };
         const qsizetype before = count();
         web->reload();
@@ -266,7 +266,7 @@ private slots:
         QTest::addColumn<QString>("problem");
         QTest::addColumn<QString>("external"); // in the default browser
         QTest::addColumn<QString>("shown"); // The page afterwards, if it changes.
-        const QString start = AssetsPage, account = "https://accounts.clip-studio.com/login", outside = "https://example.com/x";
+        const QString start = assetsPage(), account = "https://accounts.clip-studio.com/login", outside = "https://example.com/x";
         QTest::newRow("material") << start << QString(Sample) << QString(Sample) << "" << "" << "";
         const QString signedIn = QString(Link) + LoginSharing;
         QTest::newRow("signed-in material") << start << signedIn << signedIn << "" << "" << "";
@@ -307,9 +307,9 @@ private slots:
         QTest::addColumn<QString>("link");
         QTest::addColumn<QString>("external");
         QTest::addColumn<QString>("shown");
-        QTest::newRow("material") << QString(Sample) << QString(Sample) << "" << AssetsPage;
+        QTest::newRow("material") << QString(Sample) << QString(Sample) << "" << assetsPage();
         QTest::newRow("trusted page") << Detail << "" << "" << Detail;
-        QTest::newRow("another site") << "https://example.com/x" << "" << "https://example.com/x" << AssetsPage;
+        QTest::newRow("another site") << "https://example.com/x" << "" << "https://example.com/x" << assetsPage();
     }
     void newWindows()
     {
@@ -317,11 +317,11 @@ private slots:
         QFETCH(QString, link);
         QFETCH(QString, external);
         QFETCH(QString, shown);
-        QVERIFY(load(AssetsPage));
+        QVERIFY(load(assetsPage()));
         run("document.body.innerHTML = '<a target=_blank style=\"position:fixed;inset:0\" href=\"" + target + "\">x</a>'");
         // Chromium wants a real click for a new window.
         QTest::mouseClick(view()->focusProxy(), Qt::LeftButton, {}, {200, 200});
-        QTRY_VERIFY(!links.isEmpty() || !opened.isEmpty() || view()->url() != QUrl(AssetsPage));
+        QTRY_VERIFY(!links.isEmpty() || !opened.isEmpty() || view()->url() != QUrl(assetsPage()));
         QTest::qWait(50);
         QCOMPARE(links, link.isEmpty() ? QStringList() : QStringList(link));
         QCOMPARE(opened, external.isEmpty() ? QStringList() : QStringList(external));
@@ -332,12 +332,12 @@ private slots:
 
     void clickOnAnotherSite()
     {
-        QVERIFY(load(AssetsPage));
+        QVERIFY(load(assetsPage()));
         run("document.body.innerHTML = '<a style=\"position:fixed;inset:0\" href=\"https://example.com/x\">x</a>'");
         QTest::mouseClick(view()->focusProxy(), Qt::LeftButton, {}, {200, 200});
         QTRY_COMPARE(opened, QStringList("https://example.com/x"));
         QCOMPARE(problems, QStringList());
-        QCOMPARE(view()->url(), QUrl(AssetsPage));
+        QCOMPARE(view()->url(), QUrl(assetsPage()));
     }
 
     void framesCannotSendMaterials()

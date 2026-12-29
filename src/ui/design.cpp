@@ -2,10 +2,13 @@
 
 #include "common.h"
 
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QHash>
+#include <QLinearGradient>
 #include <QMessageBox>
 #include <QPainter>
-#include <QPainterPath>
+#include <QScrollArea>
 
 namespace bridge {
 
@@ -19,6 +22,7 @@ const QHash<QString, const char *> &iconPaths()
         {"tablet", "M19 11V19H3V5H14M8 15L10 11 19 2 22 5 13 14Z"},
         {"settings", "M4 6H7M11 6H20M4 12H14M18 12H20M4 18H9M13 18H20M11 6a2 2 0 1 1-4 0a2 2 0 1 1 4 0M18 12a2 2"
                " 0 1 1-4 0a2 2 0 1 1 4 0M13 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0"},
+        {"user", "M12 12A4.5 4.5 0 1 1 12 3A4.5 4.5 0 1 1 12 12M3 21Q4 14 12 14Q20 14 21 21Z"},
         {"brush", "M10 13L18 3Q22 1 21 5L13 16M11 13Q7 11 5 17Q5 19 2 20Q12 23 13 16Z"},
         {"cube", "M12 2L21 7V17L12 22 3 17V7ZM3 7L12 12 21 7M12 12V22M8 5L16 10"},
         {"download", "M12 3V16M7 11L12 16 17 11M4 16V21H20V16"},
@@ -66,6 +70,10 @@ QPushButton:disabled, QPushButton#primary:disabled {background:#ebebef;color:#88
 QComboBox {padding-right:26px;min-width:92px;}
 QComboBox::drop-down {width:23px;border:none;}
 QComboBox QAbstractItemView {background:white;selection-background-color:#eeeef6;selection-color:#222231;}
+QScrollBar:vertical {background:transparent;width:12px;border:none;}
+QScrollBar::handle:vertical {background:#cfd0d8;border-radius:3px;margin-left:6px;min-height:30px;}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {height:0;}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:none;}
 QProgressBar {background:#e6e5ec;border:none;border-radius:3px;max-height:6px;}
 QProgressBar::chunk {background:#f36d45;border-radius:3px;}
 QToolTip {color:white;background:#292b34;padding:5px;border:none;}
@@ -173,24 +181,76 @@ void Combo::paintEvent(QPaintEvent *event)
 
 Banner::Banner() : art(resource("landscape.svg"))
 {
-    art.setAspectRatioMode(Qt::IgnoreAspectRatio);
     setMinimumHeight(232);
-    setMaximumHeight(300);
+    setMaximumHeight(380);
+}
+
+QRectF Banner::placement(const QSizeF &picture, const QSizeF &area)
+{
+    // Keep the proportions and fill the area. The sun and the tall trees are on
+    // the right, and there is more to see near the top than at the bottom.
+    const QSizeF size = picture.scaled(area, Qt::KeepAspectRatioByExpanding);
+    return {QPointF(area.width() - size.width(), (area.height() - size.height()) * 0.25), size};
 }
 
 void Banner::paintEvent(QPaintEvent *)
 {
+    const double ratio = devicePixelRatioF();
+    QImage picture(size() * ratio, QImage::Format_RGB32);
+    QPainter scene(&picture);
+    scene.setRenderHint(QPainter::Antialiasing);
+    scene.scale(ratio, ratio);
+    art.render(&scene, placement(art.defaultSize(), size()));
+    // The text needs a calm background, wherever the picture is cut.
+    QLinearGradient mist(0, 0, width(), 0);
+    for (const auto &[position, opacity] : {std::pair{0.0, 1.0}, {0.3, 1.0}, {0.69, 0.0}})
+        mist.setColorAt(position, QColor::fromRgbF(0.973f, 0.918f, 0.867f, float(opacity)));
+    scene.fillRect(rect(), mist);
+    scene.end();
+
+    // One layer, or the dark hills would shine through at the round corners.
+    QBrush brush(picture);
+    brush.setTransform(QTransform::fromScale(1 / ratio, 1 / ratio));
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    QPainterPath path;
-    path.addRoundedRect(rect(), 17, 17);
-    painter.setClipPath(path);
-    art.render(&painter, rect());
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(brush);
+    painter.drawRoundedRect(rect(), 17, 17);
 }
 
 bool confirm(QWidget *parent, const QString &title, const QString &text)
 {
     return QMessageBox::question(parent, title, text, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+}
+
+QWidget *scrolled(QWidget *page)
+{
+    auto *view = new QScrollArea;
+    view->setFrameShape(QFrame::NoFrame);
+    view->setWidgetResizable(true);
+    view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    view->setWidget(page);
+    for (QWidget *part : {view->viewport(), page}) // Show the background of the window.
+        part->setAutoFillBackground(false);
+    return view;
+}
+
+bool showProblem(QWidget *parent, const QString &text, const QString &wayOut)
+{
+    QMessageBox box(QMessageBox::Warning, "CSP Bridge", text, QMessageBox::Ok, parent);
+    box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+    for (const QString &line : text.split('\n'))
+        if (line.startsWith("sudo ") || line.startsWith("rpm-ostree ")) {
+            QPushButton *copy = box.addButton("Copy command", QMessageBox::ActionRole);
+            copy->disconnect(); // It would close the window.
+            QObject::connect(copy, &QPushButton::clicked, copy, [copy, line] {
+                QGuiApplication::clipboard()->setText(line);
+                copy->setText("Copied");
+            });
+        }
+    const QPushButton *other = wayOut.isEmpty() ? nullptr : box.addButton(wayOut, QMessageBox::DestructiveRole);
+    box.exec();
+    return other && box.clickedButton() == other;
 }
 
 bool attempt(QWidget *parent, const std::function<void()> &work)
@@ -199,7 +259,7 @@ bool attempt(QWidget *parent, const std::function<void()> &work)
         work();
         return true;
     } catch (const std::exception &error) {
-        QMessageBox::warning(parent, "CSP Bridge", QString::fromUtf8(error.what()));
+        showProblem(parent, QString::fromUtf8(error.what()));
         return false;
     }
 }

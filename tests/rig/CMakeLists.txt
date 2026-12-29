@@ -38,10 +38,10 @@ target_include_directories(compositor PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(compositor PRIVATE PkgConfig::WAYLAND_SERVER)
 
 add_executable(wm wm.cpp)
-target_link_libraries(wm PRIVATE X11::X11)
+target_link_libraries(wm PRIVATE X11::X11 X11::Xext)
 
 add_custom_command(OUTPUT canvas.exe.so
-  COMMAND ${WINEGXX} -m64 -std=c++20 -O1 -Wall -Wextra ${CMAKE_CURRENT_SOURCE_DIR}/canvas.cpp -o canvas.exe -luser32 -lcomdlg32
+  COMMAND ${WINEGXX} -m64 -std=c++20 -O1 -Wall -Wextra ${CMAKE_CURRENT_SOURCE_DIR}/canvas.cpp -o canvas.exe -luser32 -lgdi32 -lcomdlg32
   DEPENDS canvas.cpp VERBATIM)
 add_custom_target(canvas ALL DEPENDS canvas.exe.so)
 
@@ -54,7 +54,7 @@ target_link_libraries(rig_test PRIVATE core Qt6::Test)
 add_dependencies(rig_test compositor wm canvas csp-bridge)
 
 # Skipped unless BRIDGE_RIG_WINE names a private runner.
-foreach(class Ordinary Switching LostRelease StuckMouse TitleBar Desktop Windows Busy Eraser OriginalPath Launcher Random)
+foreach(class Ordinary Switching LostRelease StuckMouse TitleBar Desktop Frame Windows Busy Eraser OriginalPath Launcher Random)
   add_test(NAME rig.${class} COMMAND rig_test ${class})
   set_tests_properties(rig.${class} PROPERTIES LABELS rig TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP   : [A-Za-z]+::initTestCase")
 endforeach()

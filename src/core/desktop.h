@@ -23,4 +23,8 @@ QString registerDesktop(bool replaceHandler = false);
 /// Adds separate menu entries for the 2.0 Paint and companion app. Returns a message.
 QString addDirectShortcuts();
 
+/// Removes the launcher, its entries, its Wine and the cache, and restores the previous handlers.
+/// Prefixes, backups and settings stay. Returns a message for the user.
+QString unregisterDesktop();
+
 } // namespace bridge

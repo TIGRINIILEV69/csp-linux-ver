@@ -10,6 +10,8 @@
 #include <QStackedWidget>
 #include <QThread>
 
+#include <optional>
+
 namespace bridge {
 
 /// Runs something slow outside the interface thread.
@@ -35,10 +37,14 @@ bool sendAsset(QWidget *parent, const Profile &profile, const QString &link);
 class Window : public QMainWindow {
     Q_OBJECT
 public:
-    enum Tab { Home, Assets, DownloadsTab, Pen, Installation };
+    enum Tab { Home, Assets, DownloadsTab, Pen, Account, Installation };
     explicit Window(const Profile &profile);
     void activate(bool assets, const QString &version);
     void showTab(int tab, const QString &category = {});
+    /// Builds the private Wine for pens in the background if it is missing or old.
+    void preparePens();
+    /// Starts Paint, or as soon as its pens work.
+    void startPaint(const QString &drawing = {});
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -48,6 +54,7 @@ private:
     QWidget *homePage();
     QWidget *downloadsPage();
     void refreshDownloads();
+    QWidget *accountPage();
     QWidget *installationPage();
     void updateStatus();
     void status(const QString &text);
@@ -67,17 +74,24 @@ private:
     void openLog();
     void linkBrowser();
     void installShortcuts();
-    void buildFix();
+    void uninstall();
+    void openPage(const QString &address);
+    void pensFinished();
+    void showPens();
+    void stopPreparing();
 
     Profile profile;
     Job *job = nullptr;
+    Job *preparation = nullptr;
+    QString pensProgress, pensProblem;
+    std::optional<QString> waiting; // The drawing, possibly empty, that Paint opens after the preparation
     Store *store = nullptr;
     Tablet *tablet;
     QList<QPushButton *> tabs;
     QStackedWidget *stack;
     Combo *release;
-    QLabel *title, *info, *state, *detail, *location;
-    QPushButton *launch, *file, *studioButton, *installButton, *localButton, *repairButton, *logButton;
+    QLabel *title, *info, *pens, *state, *detail, *location;
+    QPushButton *launch, *file, *studioButton, *signInButton, *installButton, *localButton, *repairButton, *logButton;
     QProgressBar *busy;
     QLabel *downloadSummary;
     QListWidget *materials;

@@ -864,6 +864,77 @@ private slots:
     }
 };
 
+/// Paint draws its own frame. Nothing of the desktop may show at the edges, whoever changes the size.
+class Frame : public RigTest {
+    Q_OBJECT
+public:
+    Frame() : RigTest({.windowed = true, .desktop = true, .ownFrame = true}) {}
+
+private:
+    QString client()
+    {
+        r->post("client");
+        const QStringList answer = r->waitForApplication("client", 5);
+        r->waitForApplication("done");
+        return answer.isEmpty() ? QString() : answer.last();
+    }
+
+/// The window on the X server and what Paint believes.
+#define COMPARE_FRAME(window, inside) \
+    do { \
+        QTRY_COMPARE(r->manage("look canvas"), "look " window " shape none"); \
+        QTRY_COMPARE(client(), "client " inside); \
+    } while (false)
+
+private slots:
+    void maximizedFillsTheWorkArea()
+    {
+        QCOMPARE(r->manage("panel"), "ok");
+        COMPARE_FRAME("100 100 800 600", "100 100 800 600");
+        r->tell("maximize");
+        COMPARE_FRAME("0 0 1920 1050", "0 0 1920 1050");
+        r->tell("restore");
+        COMPARE_FRAME("100 100 800 600", "100 100 800 600");
+    }
+
+    void fullScreenOfAMaximizedWindow()
+    {
+        QCOMPARE(r->manage("panel"), "ok");
+        r->tell("maximize");
+        COMPARE_FRAME("0 0 1920 1050", "0 0 1920 1050");
+        QCOMPARE(r->manage("fullscreen canvas 1"), "ok");
+        COMPARE_FRAME("0 0 1920 1080", "0 0 1920 1080");
+        QCOMPARE(r->manage("fullscreen canvas 0"), "ok");
+        COMPARE_FRAME("0 0 1920 1050", "0 0 1920 1050");
+    }
+
+    /// Here Paint keeps its frame, which then lies outside the screen.
+    void fullScreenOfAFloatingWindow()
+    {
+        QCOMPARE(r->manage("panel"), "ok");
+        QCOMPARE(r->manage("fullscreen canvas 1"), "ok");
+        COMPARE_FRAME("0 0 1920 1080", "-4 -4 1928 1088");
+        QCOMPARE(r->manage("fullscreen canvas 0"), "ok");
+        COMPARE_FRAME("100 100 800 600", "100 100 800 600");
+    }
+
+    /// The picture starts at the hidden border, so the pointer has to as well.
+    void clicksAreInPlace()
+    {
+        QCOMPARE(r->manage("panel"), "ok");
+        r->tell("maximize");
+        COMPARE_FRAME("0 0 1920 1050", "0 0 1920 1050");
+        r->focus("canvas");
+        r->log();
+        r->click(1, 1);
+        r->hover(1918, 1048);
+        r->tap(1918, 1048);
+        const QStringList log = r->log();
+        QCOMPARE(clicks(log), clickAt(1, 1) + clickAt(1918, 1048));
+        QCOMPARE(buttons(log), Released);
+    }
+};
+
 class Windows : public RigTest {
     Q_OBJECT
 
@@ -1184,7 +1255,7 @@ private slots:
         try {
             // The test application as a real Windows program, under Paint's name.
             bridge::command({"wineg++", "-b", "x86_64-windows", "-std=c++20", "-O1", RIG_CANVAS, "-o",
-                             paint + "/CLIPStudioPaint.exe", "-luser32", "-lcomdlg32"});
+                             paint + "/CLIPStudioPaint.exe", "-luser32", "-lgdi32", "-lcomdlg32"});
         } catch (const bridge::Error &) {
             QSKIP("wineg++ cannot build Windows programs here");
         }
@@ -1199,14 +1270,14 @@ private slots:
         for (const QDeadlineTimer end(30000); !end.hasExpired() && !log().contains("reply_ms");)
             QTest::qWait(200);
         if (windowHelper)
-            QTRY_COMPARE_WITH_TIMEOUT(r->manage("focus restored"), "ok", 5000);
+            QTRY_COMPARE_WITH_TIMEOUT(r->manage("focus filled"), "ok", 5000);
         if (windowHelper && frame == "monitor") {
             QCOMPARE(r->manage("unmanaged proxy"), "ok");
-            QCOMPARE(r->manage("transient dialog restored"), "ok");
+            QCOMPARE(r->manage("transient dialog filled"), "ok");
             QCOMPARE(r->manage("skip menu"), "ok");
             QCOMPARE(r->manage("switchable dialog"), "ok");
         }
-        r->focus(windowHelper ? "restored" : "canvas");
+        r->focus(windowHelper ? "filled" : "canvas");
         r->hover(300, 300);
         const QRegularExpression lost("lost_release=[1-9]");
         for (const QDeadlineTimer end(20000); !end.hasExpired() && !log().contains(lost);) {
@@ -1444,6 +1515,7 @@ int main(int argc, char **argv)
     StuckMouse stuckMouse;
     TitleBar titleBar;
     Desktop desktop;
+    Frame frame;
     Windows windows;
     Busy busy;
     Eraser eraser;
@@ -1452,7 +1524,7 @@ int main(int argc, char **argv)
     Random random;
     int failed = 0;
     bool known = false;
-    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &switching, &lostRelease, &stuckMouse, &titleBar, &desktop, &windows, &busy, &eraser,
+    for (RigTest *test : std::initializer_list<RigTest *>{&ordinary, &switching, &lostRelease, &stuckMouse, &titleBar, &desktop, &frame, &windows, &busy, &eraser,
                                                           &originalPath, &launcher, &random}) {
         const QMetaObject *type = test->metaObject();
         const bool isClass = wanted == QLatin1String(type->className());

@@ -47,6 +47,8 @@ public:
 
 private:
     void requireWine() const;
+    /// Different versions of Wine cannot use a prefix at the same time.
+    void requireSameWine() const;
     void runInstaller(const Report &report, const QString &localInstaller) const;
     void configure(const Report &report) const;
     void configureHtml(const Report &report) const;

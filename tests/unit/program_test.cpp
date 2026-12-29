@@ -59,6 +59,7 @@ class ProgramTest : public QObject {
     {
         sandbox->installApps(Profile(version));
         sandbox->fakeWine();
+        sandbox->installPens();
     }
 
 private slots:
@@ -68,7 +69,15 @@ private slots:
         qunsetenv("QT_QPA_PLATFORM"); // The program takes it for a screen.
     }
 
-    void init() { sandbox = std::make_unique<Sandbox>(); }
+    void init()
+    {
+#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
+        for (const char *name : {"assetLinkAsksFirst", "repeatedLaunchesReuseOneWindow", "errorsOfMenuEntriesHaveAWindow", "launcherWindow"})
+            if (!std::strcmp(QTest::currentTestFunction(), name))
+                QSKIP("This version of Qt does not report its windows.");
+#endif
+        sandbox = std::make_unique<Sandbox>();
+    }
 
     void help()
     {
@@ -98,6 +107,7 @@ private slots:
         QTest::newRow("empty release") << QStringList({"--version=", "status"}) << "Unknown release .";
         QTest::newRow("path as release") << QStringList({"--version", "../../x", "status"}) << "Unknown release ../../x.";
         QTest::newRow("diagnostics") << QStringList({"diagnostics", "maybe"}) << "Use diagnostics on or diagnostics off.";
+        QTest::newRow("pen fix") << QStringList({"pen-fix", "maybe"}) << "Use pen-fix or pen-fix complete.";
     }
     void wrongUsage()
     {
@@ -124,10 +134,12 @@ private slots:
         QTest::newRow("assets without a screen") << QStringList("assets") << noScreen;
         QTest::newRow("repair") << QStringList("repair") << "Finish installation before repairing it.";
         QTest::newRow("backup") << QStringList("backup") << "Open Paint once and close it to initialize your material library.";
-        QTest::newRow("installer") << QStringList({"install", "/missing.exe"}) << "Cannot find /missing.exe.";
-        QTest::newRow("register") << QStringList("register") << "Install xdg-utils to enable Linux browser integration.";
-        QTest::newRow("shortcuts") << QStringList("shortcuts") << "Install xdg-utils to enable Linux browser integration.";
-        QTest::newRow("pen-fix") << QStringList("pen-fix") << "The pen fix is unavailable. It is for Wine 11.23. Found wine-10.0.";
+        QTest::newRow("installer") << QStringList({"install", "/missing.exe"}) << "Cannot find /missing.exe."; // wine-10.0 can do without pens.
+        QTest::newRow("register") << QStringList("register") << "Bridge needs xdg-utils for browser links and drawing files. Install xdg-utils using your distribution’s package manager.";
+        QTest::newRow("shortcuts") << QStringList("shortcuts") << "Bridge needs xdg-utils for browser links and drawing files. Install xdg-utils using your distribution’s package manager.";
+        QTest::newRow("pen-fix") << QStringList("pen-fix") << "Missing build tools: gcc, g++, make, bison, flex, pkg-config, tar, xz, strip, MinGW-w64. "
+                                                                 "Install a C++ compiler, MinGW-w64 for 32 and 64 bits and the development files Wine "
+                                                                 "needs. The README has a list.";
     }
     void errors()
     {
@@ -154,7 +166,7 @@ private slots:
         installEverything("3.0");
         sandbox->fake("xdg-mime", "echo browser.desktop");
         const QString expected = "Release 3.0.8 Installed yes\nWine prefix " + Profile("3.0").prefix
-                                 + "\nAssets handler browser.desktop\nPaint runner system Wine\n";
+                                 + "\nAssets handler browser.desktop\nPaint runner " + pendriver::runner() + '\n';
         QCOMPARE(run({"status"}).output, expected); // The only installed one.
         QCOMPARE(run({"--version", "3.0", "status"}).output, expected);
         QCOMPARE(run({"status", "--version=1.0"}).output.section('\n', 0, 0), "Release 1.13.2 Installed no");
@@ -180,6 +192,19 @@ private slots:
         QCOMPARE(result.output + result.errors, "");
         const QString drawing = QFileInfo(sandbox->path("my cat.clip")).canonicalFilePath();
         QTRY_COMPARE(sandbox->calls(), QStringList({"winepath|-w|" + drawing, "wine|" + Profile("2.0").paint + "|Z:" + drawing}));
+    }
+
+    void paintWithoutPens()
+    {
+        installEverything();
+        QVERIFY(QDir(sandbox->path("data/csp-bridge/runners")).removeRecursively());
+        const Result result = run({"paint"});
+        QCOMPARE(result.code, 1);
+        COMPARE_PART(result.errors, "CSP Bridge: Missing build tools: ");
+        qputenv("CSP_BRIDGE_SYSTEM_WINE", "1");
+        const auto reset = qScopeGuard([] { qunsetenv("CSP_BRIDGE_SYSTEM_WINE"); });
+        QCOMPARE(run({"paint"}).code, 0);
+        QTRY_VERIFY(sandbox->calls().contains("wine|" + Profile("2.0").paint));
     }
 
     void studioOfAnotherRelease()
@@ -209,7 +234,7 @@ private slots:
             = "Registering HTML support (x86)\nRegistering HTML support (x86_64)\nApplying application compatibility settings\n"
               "Clip Studio 2.0.6 is ready\n";
         const Result installed = run({"install"});
-        QCOMPARE(installed.output, finish);
+        QCOMPARE(installed.output, "Pen support is ready\n" + finish);
         QCOMPARE(installed.code, 0);
         QCOMPARE(run({"install"}).errors, "CSP Bridge: Already installed. Use Repair instead.\n");
         QCOMPARE(run({"repair"}).output, finish);

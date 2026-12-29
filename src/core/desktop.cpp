@@ -1,6 +1,7 @@
 #include "desktop.h"
 
 #include "runtime.h"
+#include "system.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -54,7 +55,7 @@ void saveDefault(const QString &type, const QString &handler)
 void requireXdg()
 {
     if (which("xdg-mime").isEmpty())
-        throw Error("Install xdg-utils to enable Linux browser integration.");
+        throw Error("Bridge needs xdg-utils for browser links and drawing files. " + installHint(Packages::DesktopTools));
 }
 
 /// Copies this program and its store module to the user's data folder.
@@ -188,6 +189,51 @@ QString addDirectShortcuts()
     if (QStringList{"", "wine-extension-clip.desktop"}.contains(defaultHandler(ClipType)))
         saveDefault(ClipType, DirectPaintEntry);
     return "Added CLIP STUDIO PAINT 2.0 and CLIP STUDIO 2.0 to the application menu.";
+}
+
+QString unregisterDesktop()
+{
+    const Paths folders = paths();
+    for (const Release &release : Releases)
+        if (Profile(release.version).running())
+            throw Error("Close Paint and Clip Studio before removing Bridge.");
+
+    // First the handlers, or the desktop would choose one on its own.
+    for (const auto &[type, own, saved] : {std::tuple{AssetsScheme, QStringList{AssetsHandler}, "/previous-handler"},
+                                           {ClipType, QStringList{PaintEntry, DirectPaintEntry}, "/previous-clip-handler"}}) {
+        QFile file(folders.config + saved);
+        const QString previous = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+        if (!previous.isEmpty() && !own.contains(previous) && !which("xdg-mime").isEmpty() && own.contains(defaultHandler(type)))
+            try {
+                saveDefault(type, previous);
+            } catch (const Error &) { // That program can be gone too.
+            }
+        file.remove();
+    }
+    for (const char *entry : {"csp-bridge.desktop", AssetsHandler, PaintEntry, DirectPaintEntry, "csp-studio-2.desktop"}) {
+        QFile file(applications() + "/" + entry);
+        // The 2.0 entries can be older than Bridge.
+        if (file.open(QIODevice::ReadOnly) && file.readAll().contains("/csp-bridge"))
+            file.remove();
+    }
+    QFile::remove(folders.data + "/mime/packages/csp-bridge.xml");
+    QFile::remove(folders.data + "/icons/hicolor/scalable/apps/csp-bridge.svg");
+    if (!which("update-mime-database").isEmpty() && QFileInfo(folders.data + "/mime").isDir())
+        command({"update-mime-database", folders.data + "/mime"});
+    refreshMenus();
+
+    QDir(folders.root + "/runners").removeRecursively();
+    QDir(folders.cache).removeRecursively();
+    QFile::remove(folders.root + "/csp-bridge-web.so");
+    QFile::remove(folders.root + "/csp-bridge");
+    QStringList kept;
+    for (const Release &release : Releases)
+        if (const Profile profile(release.version); QFileInfo(profile.prefix).isDir())
+            kept += profile.prefix;
+    if (QFileInfo(folders.root + "/backups").isDir())
+        kept += folders.root + "/backups";
+    return kept.isEmpty() ? QString("CSP Bridge was removed.")
+                          : "CSP Bridge was removed. These folders with your data remain:\n" + kept.join('\n');
 }
 
 } // namespace bridge

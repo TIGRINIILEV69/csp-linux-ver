@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0
+
+Ready for more than one computer: Bridge now works on every current x86-64 distribution.
+
+- Paint fills the screen. A maximized window left a gap of 4 pixels in which the desktop showed, and the full screen mode of the window manager left a frame on all sides. Bridge also no longer starts Paint at 90% of the screen. It opens maximized or at the size you chose.
+- Pen support needs no switch any more. `./install` builds it, and Bridge builds it in the background if it is missing, older than Bridge, or if an update of the system’s Wine has changed the files it was made for. The button on the tablet page is gone.
+- Pen support works with any distribution and any version of Wine, or without Wine. Where the changed driver does not fit, Bridge builds a complete private Wine 11.23.
+- The picture on the Home page keeps its proportions at every window size.
+- **Drawing tablet** lists the connected tablets with their features, recognizes them by libwacom’s names and says so if Linux has no pen for a tablet. It opens the tablet settings of GNOME and Cinnamon as well as those of KDE.
+- New **Account** page for the account, public profile, downloads, sign-in help and devices. Store, help and account pages open in your language if CELSYS has it.
+- **Remove CSP Bridge** and `csp-bridge unregister` remove the launcher and give links and drawings back to the previous programs. Paint and your data stay.
+- If a package is missing, Bridge shows the command that installs it on Arch, Debian, Ubuntu, Fedora or openSUSE. `./install --packages` does the same for building Bridge.
+- Bridge builds with Qt 6.4 (Ubuntu 24.04, Linux Mint 22). It needed 6.6 before.
+- Fixed a crash of Paint at its first start if the session ended within seconds after the installation. Wine had not saved Paint’s settings yet.
+- Build errors show the actual compiler error, and long builds show their progress.
+- The diagnostics no longer need Wine’s development tools.
+- CSP Bridge is licensed under the AGPL, version 3 or later.
+- To update, run `./install` and restart Bridge and Paint.
+
 ## 0.2.5
 
 - Paint’s standard **Save As** dialog opens larger with a copyable folder path, sidebar shortcuts, larger text and a detailed file list. Resizing carries over within a session.

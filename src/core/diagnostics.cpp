@@ -4,7 +4,6 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
-#include <QDateTime>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
@@ -19,6 +18,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 namespace bridge::diagnostics {
 
@@ -42,29 +42,30 @@ void detach(const QString &program, const QStringList &arguments)
     process.startDetached(); // Launching Paint must still succeed if monitoring is unavailable.
 }
 
-/// Compiles the probe for the installed Wine once.
+/// The probe of the private Wine, or one for the installed Wine that is compiled once.
 QString probeProgram()
 {
-    if (which("wineg++").isEmpty())
-        throw Error("no_tools");
     if (qEnvironmentVariableIsEmpty("DISPLAY"))
         throw Error("no_display");
-    const QByteArray code = resource("driver/probe.cpp");
-    const QByteArray tag = QCryptographicHash::hash(code + command({"wine", "--version"}).toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
+    const QString own = QFileInfo(pendriver::runner()).path() + "/" + probeName();
+    if (QFileInfo(own).isFile())
+        return own;
+    if (which("wineg++").isEmpty())
+        throw Error("no_tools");
+    const QByteArray version = command({"wine", "--version"}).toUtf8();
+    const QByteArray tag = QCryptographicHash::hash(resource("driver/probe.cpp") + version, QCryptographicHash::Sha256).toHex().left(16);
     const QString target = paths().cache + "/monitor-" + tag + ".exe.so";
     if (QFileInfo(target).isFile())
         return target;
     makeFolder(paths().cache, true);
     const QTemporaryDir work(paths().cache + "/probe-XXXXXX");
-    replaceFile(work.filePath("probe.cpp"), code);
     try {
-        command({"wineg++", "-m64", "-O2", "probe.cpp", "-o", "monitor.exe", "-lXdamage", "-lXi", "-lX11", "-luser32"},
-                {.folder = work.path(), .seconds = 30});
+        buildProbe(work.path(), {"wineg++"}, {"-luser32"}, {.folder = work.path(), .seconds = 30});
     } catch (const Error &) { // The compiler's text can name folders. They stay out of the log.
         throw Error("compiler_failed");
     }
     // Unlike QFile::rename() this replaces the same probe from the observer of another release.
-    if (std::rename(QFile::encodeName(work.filePath("monitor.exe.so")).constData(), QFile::encodeName(target).constData()))
+    if (std::rename(QFile::encodeName(work.filePath(probeName())).constData(), QFile::encodeName(target).constData()))
         throw Error("no_probe");
     return target;
 }
@@ -270,6 +271,20 @@ QByteArray Sample::text() const
     return result;
 }
 
+QString probeName()
+{
+    const QByteArray hash = QCryptographicHash::hash(resource("driver/probe.cpp"), QCryptographicHash::Sha256).toHex();
+    return "monitor-" + hash.left(16) + ".exe.so";
+}
+
+void buildProbe(const QString &folder, const QStringList &compiler, const QStringList &libraries, const CommandOptions &options)
+{
+    replaceFile(folder + "/probe.cpp", resource("driver/probe.cpp"));
+    command(compiler + QStringList{"-m64", "-O2", "-w", "probe.cpp", "-o", "monitor.exe", "-lXdamage", "-lXi", "-lX11"} + libraries, options);
+    if (!QFile::rename(folder + "/monitor.exe.so", folder + "/" + probeName()))
+        throw Error("Cannot rename the probe.");
+}
+
 std::optional<Sample> parseSample(const QByteArray &line)
 {
     // Discard ALL incidental Wine/terminal output. No window titles or paths.
@@ -327,7 +342,7 @@ int driverRevision(const QByteArray &line)
 {
     if (!line.contains("/csp-bridge/runners/"))
         return 0;
-    static const QRegularExpression name("/wintab-[0-9.]+-r([0-9]+)-");
+    static const QRegularExpression name("/(?:wintab|wine)-[0-9.]+-r([0-9]+)[-/]");
     const auto match = name.match(QString::fromUtf8(line));
     return match.hasMatch() ? match.captured(1).toInt() : 1;
 }
@@ -341,9 +356,10 @@ Log::Log(const QString &path, qint64 limit) : file(path), limit(limit)
 
 void Log::write(const QByteArray &message)
 {
-    const QDateTime now = QDateTime::currentDateTime();
-    const QByteArray line = now.toOffsetFromUtc(now.offsetFromUtc()).toString("yyyy-MM-ddTHH:mm:sstt").remove(QRegularExpression("UTC|:(?=\\d\\d$)")).toUtf8()
-                            + ' ' + message + '\n';
+    char time[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(time, sizeof(time), "%Y-%m-%dT%H:%M:%S%z", std::localtime(&now));
+    const QByteArray line = QByteArray(time) + ' ' + message + '\n';
     if (file.size() + line.size() >= limit)
         rotate();
     file.write(line);

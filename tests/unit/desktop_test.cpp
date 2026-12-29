@@ -229,9 +229,62 @@ private slots:
     void missingXdgUtils()
     {
         QFile::remove(sandbox->path("usr/bin/xdg-mime"));
-        QCOMPARE(problem([] { registerDesktop(); }), "Install xdg-utils to enable Linux browser integration.");
-        QCOMPARE(problem([] { addDirectShortcuts(); }), "Install xdg-utils to enable Linux browser integration.");
+        QCOMPARE(problem([] { registerDesktop(); }), "Bridge needs xdg-utils for browser links and drawing files. Install xdg-utils using your distribution’s package manager.");
+        QCOMPARE(problem([] { addDirectShortcuts(); }), "Bridge needs xdg-utils for browser links and drawing files. Install xdg-utils using your distribution’s package manager.");
         QVERIFY(!QFileInfo::exists(sandbox->path("data")));
+    }
+
+    void removal_data()
+    {
+        QTest::addColumn<QString>("links");
+        QTest::addColumn<QString>("drawings");
+        QTest::newRow("nothing before") << "" << "";
+        QTest::newRow("Wine's entries") << "wine-protocol-clipstudio.desktop" << "wine-extension-clip.desktop";
+    }
+    void removal()
+    {
+        QFETCH(QString, links);
+        QFETCH(QString, drawings);
+        setDefault(Links, links);
+        setDefault(Drawings, drawings);
+        const Profile old("2.0"), next("4.0");
+        sandbox->installApps(next);
+        registerDesktop();
+        for (const char *file : {"runners/wine-11.23-r14/bin/wine", "backups/4.0/a/x"})
+            sandbox->write(QString("data/csp-bridge/") + file);
+        sandbox->write("cache/csp-bridge/wine-11.23.tar.xz");
+        sandbox->write("data/applications/csp-paint-2.desktop", "Exec=/other/tool"); // Someone else made this one.
+        selectRelease("4.0");
+
+        QCOMPARE(unregisterDesktop(), "CSP Bridge was removed. These folders with your data remain:\n" + next.prefix + '\n'
+                                          + sandbox->path("data/csp-bridge/backups"));
+        QVERIFY(next.ready());
+        QCOMPARE(entries(sandbox->path("data/csp-bridge")), QStringList({"backups", "prefixes"}));
+        QCOMPARE(entries(sandbox->path("data/applications")), QStringList("csp-paint-2.desktop"));
+        QCOMPARE(entries(sandbox->path("data/icons/hicolor/scalable/apps")), QStringList());
+        QCOMPARE(entries(sandbox->path("data/mime/packages")), QStringList());
+        QVERIFY(!QFileInfo::exists(sandbox->path("cache/csp-bridge")));
+        QCOMPARE(defaultHandler(Links), links.isEmpty() ? QString("csp-bridge-assets.desktop") : links); // A name without a file is ignored.
+        QCOMPARE(defaultHandler(Drawings), drawings.isEmpty() ? QString("csp-bridge-paint.desktop") : drawings);
+        QCOMPARE(unregisterDesktop().section('\n', 0, 0), "CSP Bridge was removed. These folders with your data remain:"); // Twice is fine.
+    }
+
+    void removalKeepsALaterChoice()
+    {
+        setDefault(Links, "wine-protocol-clipstudio.desktop");
+        registerDesktop();
+        setDefault(Links, "browser.desktop");
+        QCOMPARE(unregisterDesktop(), "CSP Bridge was removed.");
+        QCOMPARE(defaultHandler(Links), "browser.desktop");
+    }
+
+    void removalWaitsForPaint()
+    {
+        registerDesktop();
+        const auto paint = startAs(*sandbox, "CLIPStudioPaint.exe", Profile("3.0").prefix);
+        QVERIFY(paint->ready);
+        QCOMPARE(problem([] { unregisterDesktop(); }), "Close Paint and Clip Studio before removing Bridge.");
+        QVERIFY(QFileInfo::exists(sandbox->path("data/csp-bridge/csp-bridge")));
     }
 
     void drawingType()
@@ -358,6 +411,8 @@ private slots:
 
 int main(int argc, char **argv)
 {
+    if (playPart(argc, argv))
+        return 0;
     QCoreApplication application(argc, argv);
     DesktopTest test;
     return QTest::qExec(&test, argc, argv);

@@ -1,0 +1,19 @@
+# Installs Bridge with its complete private Wine as a user does. It takes up to an hour, so it only runs on demand.
+name: Pen support
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update
+      - run: $(./install --packages) -y --no-install-recommends
+      - run: ./install
+      - name: Start a program
+        run: |
+          runner=$(~/.local/share/csp-bridge/csp-bridge status | sed -n 's/^Paint runner //p')
+          WINEPREFIX=$PWD/prefix WINEDLLOVERRIDES='mscoree,mshtml=' "$runner" cmd /c ver

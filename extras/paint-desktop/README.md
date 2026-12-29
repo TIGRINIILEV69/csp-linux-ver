@@ -1,17 +1,17 @@
 # Paint desktop shortcut for KDE Wayland
 
-Use this optional shortcut with CSP Bridge 0.2.5, Clip Studio Paint 2.0.6, Wine 11.23, pen driver revision 13 and Xwayland. The regular Bridge installer and application menu stay unchanged.
+Use this optional shortcut with CSP Bridge 0.3.0, Clip Studio Paint 2.0.6, pen support in revision 14 and Xwayland. The regular Bridge installer and application menu stay unchanged.
 
 Start a new Paint session from the desktop shortcut. The wrapper passes the drawing path to Bridge, which chooses the Wine runner. If Paint is already running, the wrapper forwards the request without starting another helper.
 
-- Bridge runs `paint-window.cpp` with `--windowed` to restore a maximized frame and reduce a monitor-sized or work-area-sized window to 90% of the available space. The shortcut uses `--cursor-only` to look up that window for the crosshair. This keeps the two helpers from resizing the same window.
+- Bridge runs `paint-window.cpp` with `--windowed` to maximize a frame that is as large as the screen. The shortcut uses `--cursor-only` to look up that window for the crosshair. This keeps the two helpers from resizing the same window.
 - `paint-cursor.cpp` shows a crosshair when Xwayland reports a mouse over the main Paint window and the cursor is fully transparent. It leaves visible cursors alone, removes its crosshair for pen input and exits with the window. It sends no clicks.
 
 The window class and pointer device names depend on the Paint version and Xwayland backend.
 
 ## Recreate the shortcut
 
-[Install Bridge and Paint](../../README.md#use-on-another-computer) first. Use the 2.0 profile. If the Paint menu entry is missing, run `~/.local/share/csp-bridge/csp-bridge shortcuts`. The build uses wineg++, g++, X11, XFixes and Xi development files. The shortcut also needs pgrep, xdg-user-dir and desktop-file-utils.
+[Install Bridge and Paint](../../README.md#install) first. Use the 2.0 profile. If the Paint menu entry is missing, run `~/.local/share/csp-bridge/csp-bridge shortcuts`. The build uses wineg++, g++, X11, XFixes and Xi development files. The shortcut also needs pgrep, xdg-user-dir and desktop-file-utils.
 
 Run these commands from this directory. They keep a backup of an existing desktop shortcut on the first install.
 

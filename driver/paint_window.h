@@ -57,3 +57,35 @@ static BOOL bridge_move_frame( struct x11drv_win_data *data, UINT mask, const XW
     return XSendEvent( data->display, root_window, False,
                        SubstructureRedirectMask | SubstructureNotifyMask, &event );
 }
+
+/* The part of a frame that Paint draws itself, kept outside the monitor while
+ * the window is maximized or full screen. The other half is win32u's
+ * bridge_hidden_border. */
+static BOOL bridge_own_frame( const struct x11drv_win_data *data, DWORD style, int *border )
+{
+    UINT dpi = NtUserGetDpiForWindow( data->hwnd );
+    const RECT *window = &data->rects.window, *client = &data->rects.client;
+
+    *border = NtUserGetSystemMetricsForDpi( SM_CXSIZEFRAME, dpi ) + NtUserGetSystemMetricsForDpi( SM_CXPADDEDBORDER, dpi );
+    return data->managed && (style & (WS_CHILD | WS_CAPTION | WS_THICKFRAME)) == (WS_CAPTION | WS_THICKFRAME) &&
+           client->left - window->left <= *border && client->top - window->top <= *border && !IsRectEmpty( client );
+}
+
+static BOOL bridge_covers_monitor( const RECT *rect )
+{
+    MONITORINFO info = { .cbSize = sizeof(info) };
+
+    return NtUserGetMonitorInfo( NtUserMonitorFromRect( rect, MONITOR_DEFAULTTONEAREST ), &info ) &&
+           EqualRect( rect, &info.rcMonitor );
+}
+
+/* The window manager reports the area that is on screen. */
+static RECT bridge_window_rect( const struct x11drv_win_data *data, RECT rect, BOOL maximized )
+{
+    int border;
+
+    if (!bridge_own_frame( data, NtUserGetWindowLongW( data->hwnd, GWL_STYLE ), &border ))
+        return window_rect_from_visible( &data->rects, rect );
+    if (maximized || bridge_covers_monitor( &rect )) InflateRect( &rect, border, border );
+    return rect;
+}

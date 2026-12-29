@@ -16,6 +16,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <utility>
 
 namespace bridge {
 
@@ -23,7 +24,7 @@ namespace {
 
 constexpr const char *Sections[][2] = {
     {"Home", "home"}, {"Clip Studio Assets", "store"}, {"Downloads", "download"},
-    {"Drawing tablet", "tablet"}, {"Installation", "settings"}};
+    {"Drawing tablet", "tablet"}, {"Account", "user"}, {"Installation", "settings"}};
 
 /// QApplication keeps references to these.
 struct Application {
@@ -101,12 +102,12 @@ Window::Window(const Profile &profile) : profile(profile)
     stack = new QStackedWidget;
     body->addWidget(stack, 1);
     tablet = new Tablet;
-    connect(tablet, &Tablet::fixRequested, this, &Window::buildFix);
-    stack->addWidget(homePage());
+    stack->addWidget(scrolled(homePage()));
     stack->addWidget(new QWidget); // The store follows when it is needed.
-    stack->addWidget(downloadsPage());
-    stack->addWidget(tablet);
-    stack->addWidget(installationPage());
+    stack->addWidget(scrolled(downloadsPage()));
+    stack->addWidget(scrolled(tablet));
+    stack->addWidget(scrolled(accountPage()));
+    stack->addWidget(scrolled(installationPage()));
 
     info = label("", "notice", true);
     info->hide();
@@ -140,6 +141,9 @@ QWidget *Window::navigation()
     studioButton = button("Open Clip Studio", [this] { openApp("studio"); }, {.icon = "external", .style = "nav"});
     items->addWidget(studioButton);
     items->addSpacing(10);
+    pens = label("", "foot");
+    pens->hide();
+    items->addWidget(pens);
     items->addWidget(label("   CSP Bridge   /   " BRIDGE_VERSION, "foot"));
     items->addSpacing(4);
     return rail;
@@ -177,11 +181,13 @@ QWidget *Window::homePage()
              Shortcut{"3D models", "cube", "Objects, heads and hands", "Browse 3D"},
              Shortcut{"Downloads", "download", "Local and online materials", "View downloads", DownloadsTab}}) {
         auto *panel = card(cards, category, hint, symbol);
+        panel->parentWidget()->setMaximumHeight(240); // A large window has no use for tall, empty cards.
         panel->addStretch();
         panel->addWidget(button(action, [this, category, tab] { showTab(tab, category); }));
         cards->setStretch(cards->count() - 1, 1);
     }
     content->addWidget(label("In Paint, open Window → Material → Download. Drag brushes to Sub Tool and 3D models onto the canvas.", "sub", true));
+    content->addStretch();
     return page;
 }
 
@@ -202,10 +208,8 @@ QWidget *Window::downloadsPage()
     auto *online = card(content, "Assets account history", "Items can appear online before Clip Studio finishes installing them. "
                         "Sign in with the same account in both places. Choose Re-download online, confirm in Bridge, then check "
                         "Data Transfers in Clip Studio.", "download");
-    online->addLayout(row({button("My downloads online", [this] {
-        if (!QDesktopServices::openUrl(QUrl(QString(AssetsPage) + "download-list")))
-            status("Could not open Assets. Check your default web browser.");
-    }, {.icon = "external", .style = "primary"}), Stretch()}));
+    online->addLayout(row({button("My downloads online", [this] { openPage(assetsPage("download-list")); },
+                                  {.icon = "external", .style = "primary"}), Stretch()}));
     content->addStretch();
     return page;
 }
@@ -232,6 +236,29 @@ void Window::refreshDownloads()
     downloadSummary->setText(summary);
 }
 
+QWidget *Window::accountPage()
+{
+    auto *page = new QWidget;
+    auto *content = column(page, 0, 14);
+    auto *profilePart = card(content, "Clip Studio account", "One account for the store, your public profile and Paint. You sign in on the pages of "
+                             "CELSYS in your browser. Bridge never sees your password.", "user");
+    profilePart->addLayout(row({button("Account settings", [this] { openPage(bridge::accountPage()); }, {.icon = "external", .style = "primary"}),
+                                button("My profile", [this] { openPage(profilePage()); }),
+                                button("My downloads", [this] { openPage(assetsPage("download-list")); }), Stretch()}));
+    auto *companion = card(content, "Sign in to Clip Studio", "The Clip Studio app has its own sign-in. It receives materials, syncs works and "
+                           "settings with the Clip Studio cloud and activates licenses. Use the same account as in the browser. "
+                           "Before version 4.0 it needs the account’s email and password.", "external");
+    signInButton = button("Open Clip Studio", [this] { openApp("studio"); }, {.icon = "external"});
+    signInButton->setAccessibleName("Sign in to Clip Studio");
+    companion->addLayout(row({signInButton, button("Sign-in help", [this] { openPage(helpPage(SignInHelp)); }), Stretch()}));
+    auto *license = card(content, "License and devices", "Use a release that your license covers. For CELSYS each release in Bridge is a Windows "
+                         "installation. If activation asks to switch devices, another installation can lose its activation.", "check");
+    license->addLayout(row({button("About devices", [this] { openPage(helpPage(DeviceHelp)); }, {.icon = "external"}),
+                            button("Service status", [this] { openPage("https://status.clipstudio.com/en/"); }), Stretch()}));
+    content->addStretch();
+    return page;
+}
+
 QWidget *Window::installationPage()
 {
     auto *page = new QWidget;
@@ -252,11 +279,18 @@ QWidget *Window::installationPage()
                             button("Restore backup", [this] { restore(); }),
                             button("Show backups", [this] { openFolder(profile.backups, "No backups for this version yet."); }), Stretch()}));
     logButton = button("", [this] { toggleDiagnostics(); });
-    content->addLayout(row({logButton, button("Open log", [this] { openLog(); }, {.icon = "folder"}),
-                            label("Record local pressure counts and Paint response times. No stroke coordinates or artwork.", "sub", true)}));
-    content->addLayout(row({button("Install desktop shortcuts", [this] { installShortcuts(); }, {.icon = "external"}),
-                            label("Add CSP Bridge to the app menu and enable browser downloads.", "sub", true)}));
-    content->addWidget(label("Use a release covered by your license. Wine is unofficial. Switching the active device can deactivate another installation.", "sub", true));
+    const auto explained = [content](std::initializer_list<Item> buttons, const char *text) {
+        QHBoxLayout *line = row(buttons);
+        line->addWidget(label(text, "sub", true), 1);
+        content->addLayout(line);
+    };
+    explained({logButton, button("Open log", [this] { openLog(); }, {.icon = "folder"})},
+              "Record local pressure counts and Paint response times. No stroke coordinates or artwork.");
+    explained({button("Install desktop shortcuts", [this] { installShortcuts(); }, {.icon = "external"})},
+              "Add CSP Bridge to the app menu and enable browser downloads.");
+    explained({button("Remove CSP Bridge", [this] { uninstall(); }, {.icon = "close"})},
+              "Removes the launcher and its menu entries. Paint, your materials and backups stay.");
+    content->addWidget(label("CELSYS does not support Linux or Wine. Bridge is an independent project.", "sub", true));
     content->addStretch();
     return page;
 }
@@ -279,17 +313,19 @@ void Window::updateStatus()
     localButton->setVisible(!ready);
     repairButton->setVisible(ready);
     studioButton->setEnabled(ready);
+    signInButton->setEnabled(ready);
     detail->setText("Version " + profile.release + "   /   " + (profile.version == "2.0" ? "Windows via Wine" : "Experimental")
-                    + (pendriver::runner().isEmpty() ? "" : "   /   Pen fix active"));
+);
     QString wine = "Wine missing";
-    if (!which("wine").isEmpty()) {
+    if (const QString program = pendriver::program("wine"); !which(program).isEmpty()) {
         try {
-            wine = command({"wine", "--version"}, {.folder = {}, .seconds = 8});
+            wine = command({program, "--version"}, {.folder = {}, .seconds = 8});
         } catch (const Error &) {
             wine = "Wine unavailable";
         }
     }
     location->setText(wine + "   ·   " + state->text() + "\n" + profile.prefix);
+    showPens();
 }
 
 void Window::status(const QString &text)
@@ -346,10 +382,85 @@ void Window::openApp(const QString &app, const QString &drawing)
     });
 }
 
+void Window::startPaint(const QString &drawing)
+{
+    if (!profile.ready() || pendriver::state() != pendriver::State::Missing) {
+        openApp("paint", drawing);
+        return;
+    }
+    waiting = drawing;
+    status("Paint starts as soon as pen support is ready.");
+    preparePens();
+}
+
+void Window::preparePens()
+{
+    using pendriver::State;
+    const State state = pendriver::state();
+    if (preparation || (state != State::Missing && state != State::Old))
+        return;
+    pensProblem.clear();
+    preparation = new Job([](const Report &report) { pendriver::build(report); }, this);
+    connect(preparation, &Job::progress, this, [this](const QString &text) {
+        pensProgress = text;
+        showPens();
+    });
+    connect(preparation, &Job::finished, this, &Window::pensFinished);
+    preparation->start(QThread::LowPriority);
+    showPens();
+}
+
+void Window::pensFinished()
+{
+    pensProblem = preparation->error;
+    pensProgress.clear();
+    preparation->deleteLater();
+    preparation = nullptr;
+    updateStatus();
+    const std::optional<QString> drawing = std::exchange(waiting, {});
+    if (!drawing) {
+        if (!pensProblem.isEmpty())
+            status("Pen support is not ready. " + pensProblem.section(". ", 0, 0) + ". See Drawing tablet.");
+        return;
+    }
+    info->hide();
+    const bool possible = !which("wine").isEmpty();
+    if (pensProblem.isEmpty()
+        || showProblem(this, "Pen support is not ready. " + pensProblem + "\n\nThen launch Paint again."
+                                 + (possible ? " Without it, Paint can lose strokes and pressure." : ""),
+                       possible ? "Start without pens" : ""))
+        openApp("paint", *drawing);
+}
+
+/// The state of the preparation, below the navigation and on the tablet page.
+void Window::showPens()
+{
+    using pendriver::State;
+    const State now = pendriver::state();
+    const QString percent = pensProgress.section("  ·  ", 1);
+    pens->setText("   Preparing pens" + (percent.isEmpty() ? "…" : "   /   " + percent));
+    pens->setVisible(preparation);
+    tablet->showSupport(preparation               ? "Bridge prepares pen support for Paint. " + pensProgress
+                        : !pensProblem.isEmpty()  ? "Pen support is not ready. " + pensProblem
+                        : now == State::Ready     ? "Pen support for Paint is ready."
+                        : now == State::Off       ? pendriver::unavailable()
+                                                  : "Bridge sets up pen support when you install or launch Paint.");
+}
+
+void Window::stopPreparing()
+{
+    if (!preparation)
+        return;
+    preparation->disconnect(this);
+    preparation->requestInterruption();
+    preparation->wait();
+    delete std::exchange(preparation, nullptr);
+}
+
 void Window::openOrInstall()
 {
     if (profile.ready())
-        openApp("paint");
+        startPaint();
     else
         install();
 }
@@ -359,7 +470,7 @@ void Window::chooseDrawing()
     const QString path = QFileDialog::getOpenFileName(this, "Open in Paint", paths().home,
         "Drawing files (*.clip *.lip *.psd *.psb *.jpg *.jpeg *.png *.tif *.tiff *.bmp);;All files (*)");
     if (!path.isEmpty())
-        openApp("paint", path);
+        startPaint(path);
 }
 
 void Window::openFolder(const QString &path, const QString &missing)
@@ -395,13 +506,16 @@ void Window::finished()
 {
     centralWidget()->setEnabled(true);
     busy->hide();
-    if (!job->error.isEmpty())
-        status(job->error);
+    const QString error = job->error;
+    if (!error.isEmpty()) // Long texts with a command get a window.
+        status(error.contains('\n') ? error.section(". ", 0, 0) + "." : error);
     job->deleteLater();
     job = nullptr;
     updateStatus();
-    if (stack->currentWidget() == tablet)
-        tablet->refreshFix();
+    if (error.contains('\n'))
+        showProblem(this, error);
+    if (profile.ready())
+        preparePens();
 }
 
 void Window::install(const QString &installer)
@@ -409,10 +523,16 @@ void Window::install(const QString &installer)
     QString question = installer.isEmpty() ? QString("Download the Windows installer directly from CELSYS?") : "Run " + installer + "?";
     question += "\n\nThis installs Clip Studio " + profile.release + " and Wine Gecko in a separate Wine environment. "
                 "Allow at least 4 GiB. You will handle sign-in and activation.";
+    if (pendriver::state() == pendriver::State::Missing)
+        question += "\n\nBridge also builds the Wine that pens need. This takes from a few minutes up to an hour, depending on your "
+                    "processor.";
     if (profile.version != "2.0")
         question += "\n\nExperimental release. Complete the installer with the default folder.";
     if (confirm(this, "Install Clip Studio", question))
-        work([p = profile, installer](const Report &report) { p.install(report, installer); });
+        work([p = profile, installer](const Report &report) {
+            pendriver::buildFirst(report);
+            p.install(report, installer);
+        });
 }
 
 void Window::chooseInstaller()
@@ -476,12 +596,24 @@ void Window::installShortcuts()
         attempt(this, [this] { status(registerDesktop()); });
 }
 
-void Window::buildFix()
+void Window::uninstall()
 {
-    if (confirm(this, "Build the Wine 11.23 pen fix?",
-                "Download verified Wine 11.23 source and build a private X11 driver for Paint? This needs development tools, "
-                "about 1 GiB of free space and a few minutes. System Wine stays unchanged. Restart Paint after installation."))
-        work(pendriver::build);
+    if (!confirm(this, "Remove CSP Bridge?", "This removes the launcher, its menu entries and its Wine, and gives browser links and drawing "
+                                             "files back to the previous programs.\n\nPaint, your materials, settings and backups stay in "
+                     + paths().data + "."))
+        return;
+    stopPreparing();
+    QString result;
+    if (attempt(this, [&] { result = unregisterDesktop(); })) {
+        QMessageBox::information(this, "CSP Bridge", result);
+        QApplication::quit();
+    }
+}
+
+void Window::openPage(const QString &address)
+{
+    if (!QDesktopServices::openUrl(QUrl(address)))
+        status("Could not open the page. Check your default web browser.");
 }
 
 void Window::activate(bool assets, const QString &version)
@@ -507,7 +639,11 @@ void Window::closeEvent(QCloseEvent *event)
     if (job) {
         event->ignore();
         status("Wait for the current operation to finish before closing.");
+    } else if (preparation && !confirm(this, "Close CSP Bridge?", "Bridge is still preparing pen support. If you close it now, it starts over next time.")) {
+        event->ignore();
     } else {
+        hide();
+        stopPreparing();
         QMainWindow::closeEvent(event);
     }
 }
@@ -537,13 +673,17 @@ int runInterface(const Profile &profile, const QString &action, const QString &a
         }
     }
     Instance instance;
-    if (instance.forward(action, profile.version))
+    if (instance.forward(action == "assets" ? action : "home", profile.version))
         return 0;
     Window window(profile);
     QObject::connect(&instance, &Instance::activate, &window, &Window::activate);
     if (action == "assets")
         window.showTab(Window::Assets);
     window.show();
+    if (action == "paint")
+        window.startPaint(argument);
+    else if (profile.ready())
+        window.preparePens();
     return QApplication::exec();
 }
 
