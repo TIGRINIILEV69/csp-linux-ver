@@ -20,7 +20,7 @@ constexpr char Hint[] = "Sign in to Assets and Clip Studio with the same account
 
 } // namespace
 
-Store::Store() : last(AssetsPage), category(new Combo), notes(label(Hint, "sub", true))
+Store::Store() : last(assetsPage()), category(new Combo), notes(label(Hint, "sub", true))
 {
     auto *page = column(this, 0, 10);
     for (const auto &[name, address] : Categories)
@@ -61,7 +61,7 @@ Store::Store() : last(AssetsPage), category(new Combo), notes(label(Hint, "sub",
                           "Choose Download or Re-download in the browser, allow it to open Bridge and confirm the material.", "download");
     transfer->addLayout(row({button("Check local downloads", [this] { emit downloadsRequested(); }),
                              button("Sign-in help", [] {
-                                 QDesktopServices::openUrl(QUrl("https://support.clip-studio.com/en-us/faq/articles/20250003"));
+                                 QDesktopServices::openUrl(QUrl(helpPage(SignInHelp)));
                              }, {.icon = "external"}), Stretch()}));
     if (webViewAvailable()) {
         auto *embedded = button("Browse inside Bridge", [this, page, controls, external, progress, landing] {
@@ -105,7 +105,7 @@ void Store::open(const QString &name)
     if (name.isEmpty())
         return;
     category->setCurrentIndex(std::max(0, category->findText(name)));
-    last = AssetsPage + category->currentData().toString();
+    last = assetsPage(category->currentData().toString());
     if (view)
         view->load(QUrl(last));
     else

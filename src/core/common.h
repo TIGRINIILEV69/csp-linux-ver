@@ -42,10 +42,16 @@ struct CommandOptions {
     QProcessEnvironment environment = programEnvironment();
     QString folder;
     int seconds = 60;
+    bool background = false; // Leaves the processor to other programs.
+    /// Receives the number of lines in the output so far, about once a second and at the end.
+    std::function<void(qint64 lines)> progress = {};
 };
 
+/// Throws Error if QThread::requestInterruption() was called for this thread.
+void stopIfCancelled();
+
 /// Runs a program and returns up to 64 KiB of its trimmed output.
-/// Throws Error if it is missing, fails or takes too long.
+/// Throws Error if it is missing, fails, takes too long or is cancelled.
 QString command(const QStringList &arguments, const CommandOptions &options = {});
 
 /// Connects a process to nothing and keeps our open files from it. The embedded browser has many.

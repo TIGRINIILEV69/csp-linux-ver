@@ -2,6 +2,7 @@
 
 #include "diagnostics.h"
 #include "pendriver.h"
+#include "system.h"
 
 #include <QCryptographicHash>
 #include <QEventLoop>
@@ -12,6 +13,8 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QStorageInfo>
+#include <QThread>
+#include <QTimer>
 
 #include <algorithm>
 
@@ -118,8 +121,15 @@ QString fetch(const QUrl &url, const QByteArray &digest, const Report &report)
     QEventLoop loop;
     QObject::connect(reply.get(), &QNetworkReply::readyRead, &loop, read);
     QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QTimer patrol;
+    QObject::connect(&patrol, &QTimer::timeout, &loop, [&] {
+        if (QThread::currentThread()->isInterruptionRequested())
+            reply->abort();
+    });
+    patrol.start(250);
     if (!reply->isFinished())
         loop.exec();
+    stopIfCancelled();
     if (problem.isEmpty() && reply->bytesAvailable())
         read();
 
@@ -169,8 +179,22 @@ QProcessEnvironment Profile::environment() const
 void Profile::requireWine() const
 {
     for (const char *tool : {"wine", "wineserver", "winepath"})
-        if (which(tool).isEmpty())
-            throw Error(QString("Missing %1. Install Wine using your distribution’s package manager.").arg(tool));
+        if (which(pendriver::program(tool)).isEmpty())
+            throw Error(QString("Missing %1. %2").arg(tool, installHint(Packages::Wine)));
+}
+
+void Profile::requireSameWine() const
+{
+    const QString server = pendriver::program("wineserver");
+    const bool own = server != "wineserver";
+    const QByteArray expected = "WINEPREFIX=" + QFile::encodeName(prefix);
+    for (const qint64 pid : processes()) {
+        if (!processFile(pid, "comm").startsWith("wineserver") || !processFile(pid, "environ").split('\0').contains(expected))
+            continue;
+        const QString program = QFile::symLinkTarget(QString("/proc/%1/exe").arg(pid));
+        if (own ? program != QFileInfo(server).canonicalFilePath() : program.startsWith(QFileInfo(paths().root).canonicalFilePath() + "/runners/wine-"))
+            throw Error("Bridge has updated its Wine. Close Paint and Clip Studio, wait a few seconds and start them again.");
+    }
 }
 
 qint64 Profile::start(const QString &action, const QString &argument) const
@@ -186,6 +210,7 @@ qint64 Profile::start(const QString &action, const QString &argument) const
     if (!ready())
         throw Error("Install Clip Studio " + release + " first.");
     requireWine();
+    requireSameWine();
 
     const bool isPaint = action == "paint";
     const QString program = isPaint ? paint : studio;
@@ -197,7 +222,7 @@ qint64 Profile::start(const QString &action, const QString &argument) const
         const QString drawing = QFileInfo(argument).canonicalFilePath();
         if (drawing.isEmpty())
             throw Error("Cannot find " + argument + ".");
-        const QString winepath = runner.isEmpty() ? QString("winepath") : QFileInfo(runner).path() + "/winepath";
+        const QString winepath = runner.isEmpty() ? pendriver::program("winepath") : QFileInfo(runner).path() + "/winepath";
         arguments += command({winepath, "-w", drawing}, {.environment = environment(), .folder = {}});
     }
     // No shell, no URL in diagnostic files, no inherited terminal.
@@ -223,7 +248,7 @@ qint64 Profile::start(const QString &action, const QString &argument) const
 
     QProcess process;
     isolate(process);
-    process.setProgram(runner.isEmpty() ? QString("wine") : runner);
+    process.setProgram(runner.isEmpty() ? pendriver::program("wine") : runner);
     process.setArguments(arguments);
     process.setWorkingDirectory(QFileInfo(program).path());
     process.setProcessEnvironment(variables);
@@ -320,11 +345,11 @@ void Profile::runInstaller(const Report &report, const QString &localInstaller) 
         report("Creating a separate Wine environment");
         QProcessEnvironment first = environment();
         first.insert("WINEDLLOVERRIDES", "winemenubuilder.exe,mscoree,mshtml=");
-        command({"wineboot", "-i"}, {.environment = first, .folder = {}, .seconds = 180});
+        command({pendriver::program("wineboot"), "-i"}, {.environment = first, .folder = {}, .seconds = 180});
     }
     configureHtml(report);
     report("Installing Clip Studio " + release + " and its bundled components");
-    QStringList arguments{"wine", installer};
+    QStringList arguments{pendriver::program("wine"), installer};
     if (version == "2.0")
         arguments += {"/L1033", "/S", "/v/qn REBOOT=ReallySuppress"};
     command(arguments, {.environment = environment(), .folder = {}, .seconds = 1800});
@@ -337,8 +362,13 @@ void Profile::configure(const Report &report) const
         throw Error("Setup did not finish. Use the default installation folder and retry.");
     report("Applying application compatibility settings");
     for (const QString &program : {paint, studio})
-        command({"wine", "reg", "add", "HKCU\\Software\\Wine\\AppDefaults\\" + QFileInfo(program).fileName(), "/v", "Version",
+        command({pendriver::program("wine"), "reg", "add", "HKCU\\Software\\Wine\\AppDefaults\\" + QFileInfo(program).fileName(), "/v", "Version",
                  "/t", "REG_SZ", "/d", "win81", "/f"}, {.environment = environment(), .folder = {}});
+    // Wine keeps the registry in memory until its last program has ended. Paint crashes without these settings.
+    try {
+        command({pendriver::program("wineserver"), "-w"}, {.environment = environment(), .folder = {}, .seconds = 30});
+    } catch (const Error &) { // Something else still runs there. Wine saves its registry from time to time as well.
+    }
     QFile::remove(marker);
     selectRelease(version);
     report("Clip Studio " + release + " is ready");
@@ -347,18 +377,20 @@ void Profile::configure(const Report &report) const
 void Profile::configureHtml(const Report &report) const
 {
     const CommandOptions options{.environment = environment(), .folder = {}};
+    const QString wine = pendriver::program("wine");
+    const QString shared = wine == "wine" ? pendriver::wineRoot() : QFileInfo(wine).path() + "/..";
     for (const Gecko &gecko : GeckoPackages) {
         const QString tag = QString("wine-gecko-2.47.4-") + gecko.arch;
         if (QFileInfo::exists(drive + "/" + tag + "/xul.dll")) {
-            command({"wine", "reg", "add", "HKLM\\Software\\Wine\\MSHTML\\2.47.4", "/v", "GeckoPath", "/d", "C:\\" + tag, "/f",
+            command({wine, "reg", "add", "HKLM\\Software\\Wine\\MSHTML\\2.47.4", "/v", "GeckoPath", "/d", "C:\\" + tag, "/f",
                      QString("/reg:") + gecko.bits}, options);
-        } else if (!QFileInfo::exists(pendriver::wineRoot() + "/share/wine/gecko/" + tag + "/xul.dll")) {
+        } else if (!QFileInfo::exists(shared + "/share/wine/gecko/" + tag + "/xul.dll")) {
             const QString package = fetch(QUrl("https://dl.winehq.org/wine/wine-gecko/2.47.4/" + tag + ".msi"), gecko.sha256, report);
             report(QString("Installing Wine Gecko (%1)").arg(gecko.arch));
-            command({"wine", "msiexec", "/i", package, "/qn"}, {.environment = environment(), .folder = {}, .seconds = 240});
+            command({wine, "msiexec", "/i", package, "/qn"}, {.environment = environment(), .folder = {}, .seconds = 240});
         }
         report(QString("Registering HTML support (%1)").arg(gecko.arch));
-        command({"wine", QString("C:\\windows\\%1\\regsvr32.exe").arg(gecko.folder), "/s", "mshtml.dll"}, options);
+        command({wine, QString("C:\\windows\\%1\\regsvr32.exe").arg(gecko.folder), "/s", "mshtml.dll"}, options);
     }
 }
 

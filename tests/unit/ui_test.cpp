@@ -8,6 +8,7 @@
 #include "widgets.h"
 #include "window.h"
 
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QLibrary>
@@ -54,6 +55,7 @@ class UiTest : public QObject {
         sandbox->fakeWine();
         for (const char *name : {"system.reg", "drive_c/wine-gecko-2.47.4-x86/xul.dll", "drive_c/wine-gecko-2.47.4-x86_64/xul.dll"})
             sandbox->write(QString(".local/share/csp-2.0/prefix/") + name);
+        sandbox->installPens();
     }
 
     void writeLibrary(const QByteArray &brush)
@@ -100,7 +102,7 @@ private slots:
 
     void builtInIcons()
     {
-        for (const char* name : {"home", "store", "tablet", "settings", "brush", "cube", "download", "external", "refresh", "next",
+        for (const char* name : {"home", "store", "tablet", "settings", "user", "brush", "cube", "download", "external", "refresh", "next",
                                  "back", "folder", "layers", "check", "close", "pen", "mark"}) {
             const QImage image = icon(name, "#ff0000").pixmap(22, 22).toImage();
             bool blank = true;
@@ -119,6 +121,27 @@ private slots:
         QVERIFY(!attempt(&parent, [] { throw std::runtime_error("Other."); }));
         QVERIFY(attempt(&parent, [] {}));
         QCOMPARE(answers.seen, QStringList({"CSP Bridge: Full disk.", "CSP Bridge: Other."}));
+    }
+
+    void commandsCanBeCopied()
+    {
+        QStringList buttons;
+        const Answer copy = [&](QDialog *dialog) {
+            for (auto *button : dialog->findChildren<QPushButton *>())
+                if (button->text().remove('&') == "Copy command")
+                    button->click();
+            QVERIFY(dialog->isVisible());
+            for (const auto *button : dialog->findChildren<QPushButton *>())
+                buttons += button->text().remove('&');
+            dialog->reject();
+        };
+        Answers answers({copy, copy});
+        QGuiApplication::clipboard()->clear();
+        showProblem(nullptr, "Missing wine.");
+        QCOMPARE(buttons, QStringList("OK"));
+        showProblem(nullptr, "Missing wine. Run this in a terminal and try again:\nsudo apt install wine\n\nOr not.");
+        QVERIFY(buttons.contains("Copied"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), "sudo apt install wine");
     }
 
     void questionsMeanNoByDefault()
@@ -247,44 +270,79 @@ private slots:
                  "DP-1  ·  100%  ·  A very long name of ");
     }
 
-    void penFixState_data()
+    void connectedTabletsAreListed()
     {
-        QTest::addColumn<QString>("wine");
-        QTest::addColumn<int>("revision");
-        QTest::addColumn<QString>("button");
-        QTest::addColumn<bool>("enabled");
-        QTest::addColumn<QString>("note");
-        QTest::newRow("other Wine") << "wine-12.0" << 0 << "" << false << "Pen fix unavailable. It is for Wine 11.23. Found wine-12.0.";
-        QTest::newRow("available") << "wine-11.23" << 0 << "Enable pen fix" << true << "";
-        QTest::newRow("old") << "wine-11.23" << 6 << "Update pen fix" << true << "";
-        QTest::newRow("active") << "wine-11.23" << pendriver::Revision << "Pen fix active" << false << "";
-    }
-    void penFixState()
-    {
-        QFETCH(QString, wine);
-        QFETCH(int, revision);
-        QFETCH(QString, button);
-        QFETCH(QString, note);
-        installWineTree();
-        sandbox->fakeWine(wine);
-        if (revision)
-            installRunner(revision);
         Tablet page;
-        const QPushButton *fix = findButton(page, "Pen fix");
-        QVERIFY(fix && fix->isHidden()); // Nothing is known before the page opens.
         page.refresh();
-        QCOMPARE(fix->isHidden(), button.isEmpty());
-        if (!button.isEmpty()) {
-            QCOMPARE(fix->text().trimmed(), button);
-            QTEST(fix->isEnabled(), "enabled");
+        const auto devices = [&] {
+            for (const auto *label : page.findChildren<QLabel *>())
+                if (label->accessibleName() == "Connected tablets")
+                    return label->text();
+            return QString();
+        };
+        COMPARE_PART(devices(), "No tablet found.");
+        const QString device = "sys/class/input/event5/device/";
+        sandbox->write(device + "id/vendor", "056a\n");
+        sandbox->write(device + "id/product", "0001\n");
+        sandbox->write(device + "name", "Wacom Test Pen\n");
+        sandbox->write(device + "capabilities/key", "1c01 0 0 0 0 0\n");
+        sandbox->write(device + "capabilities/abs", "1000003\n");
+        QVERIFY(click(page, "Refresh devices"));
+        QCOMPARE(devices(), "Wacom Test  ·  pressure");
+    }
+
+    /// The picture keeps its proportions, fills the banner and shows its right side.
+    void bannerIsNotStretched_data()
+    {
+        QTest::addColumn<QSizeF>("area");
+        QTest::newRow("small") << QSizeF(650, 240);
+        QTest::newRow("wide") << QSizeF(1640, 380);
+        QTest::newRow("tall") << QSizeF(400, 900);
+        QTest::newRow("same shape") << QSizeF(1200, 500);
+    }
+    void bannerIsNotStretched()
+    {
+        QFETCH(QSizeF, area);
+        const QSizeF picture(1200, 500);
+        const QRectF place = Banner::placement(picture, area);
+        QVERIFY(std::abs(place.width() / place.height() - picture.width() / picture.height()) < 0.001);
+        QVERIFY(place.contains(QRectF({0, 0}, area)));
+        QVERIFY(std::abs(place.width() - area.width()) < 0.01 || std::abs(place.height() - area.height()) < 0.01); // No larger than needed.
+        QVERIFY(std::abs(place.right() - area.width()) < 0.01);
+    }
+
+    void accountPages()
+    {
+        installEverything();
+        Window window(*profile);
+        QVERIFY(click(window, "Account"));
+        for (const auto &[text, address] : {std::pair{"Account settings", accountPage()}, {"My profile", profilePage()},
+                                            {"My downloads", assetsPage("download-list")}, {"Sign-in help", helpPage(SignInHelp)},
+                                            {"About devices", helpPage(DeviceHelp)}}) {
+            opened.clear();
+            QWidget *page = window.findChild<QStackedWidget *>()->currentWidget();
+            QVERIFY2(click(*page, text), text);
+            QCOMPARE(opened, QStringList(address));
         }
-        int notes = 0;
-        for (const auto *label : page.findChildren<QLabel *>())
-            notes += label->text() == note && label->isHidden() == note.isEmpty() && (!note.isEmpty() || label->objectName() == "sub");
-        QCOMPARE(notes, 1);
-        // Without KDE there is nothing to map.
-        QVERIFY(!findButton(page, "Apply")->isEnabled());
-        QCOMPARE(page.findChildren<Combo *>()[0]->currentText(), "No KDE pen detected");
+        QVERIFY(click(window, "Sign in to Clip Studio"));
+        QTRY_COMPARE(wineCalls(), QStringList("wine|" + profile->studio));
+        const Window empty(Profile("3.0"));
+        QVERIFY(!findButton(empty, "Sign in to Clip Studio")->isEnabled());
+    }
+
+    void removingBridge()
+    {
+        installEverything();
+        sandbox->write("data/csp-bridge/csp-bridge");
+        Window window(*profile);
+        window.showTab(Window::Installation);
+        Answers answers({press(No), press(Yes), press(Ok)});
+        QVERIFY(click(window, "Remove CSP Bridge"));
+        QVERIFY(QFileInfo::exists(sandbox->path("data/csp-bridge/csp-bridge")));
+        QVERIFY(click(window, "Remove CSP Bridge"));
+        QVERIFY(!QFileInfo::exists(sandbox->path("data/csp-bridge/csp-bridge")));
+        COMPARE_PART(answers.seen.value(2), "These folders with your data remain:\n" + profile->prefix);
+        QVERIFY(profile->ready());
     }
 
     // Window
@@ -295,12 +353,12 @@ private slots:
         Window window(*profile);
         QCOMPARE(labelText(window, "title"), "Home");
         const auto *stack = window.findChild<QStackedWidget *>();
-        const QStringList names{"Home", "Clip Studio Assets", "Downloads", "Drawing tablet", "Installation"};
-        for (const int tab : {0, 1, 2, 3, 4, 1, 0}) {
+        const QStringList names{"Home", "Clip Studio Assets", "Downloads", "Drawing tablet", "Account", "Installation"};
+        for (const int tab : {0, 1, 2, 3, 4, 5, 1, 0}) {
             QVERIFY(click(window, names[tab]));
             QCOMPARE(labelText(window, "title"), names[tab]);
             QCOMPARE(stack->currentIndex(), tab);
-            QCOMPARE(stack->count(), 5);
+            QCOMPARE(stack->count(), 6);
             for (int i = 0; i < names.size(); ++i)
                 QCOMPARE(findButton(window, names[i])->isChecked(), i == tab);
             window.grab(); // Also paints the banner, combo boxes and the pad.
@@ -397,7 +455,7 @@ private slots:
         installRunner(6);
         const Window window(Profile("3.0"));
         QCOMPARE(location(window), "wine-11.23");
-        QCOMPARE(labelText(window, "intro"), "Version 3.0.8   /   Experimental   /   Pen fix active");
+        QCOMPARE(labelText(window, "intro"), "Version 3.0.8   /   Experimental");
     }
 
     void changeOfTheRelease()
@@ -642,7 +700,7 @@ private slots:
         QVERIFY(click(window, "Install desktop shortcuts"));
         QCOMPARE(answers.seen.size(), 1);
         QVERIFY(click(window, "Install desktop shortcuts"));
-        QCOMPARE(answers.seen.value(2), "CSP Bridge: Install xdg-utils to enable Linux browser integration.");
+        QCOMPARE(answers.seen.value(2), "CSP Bridge: " "Bridge needs xdg-utils for browser links and drawing files. Install xdg-utils using your distribution’s package manager.");
         sandbox->fake("xdg-mime",
                       "case $1 in query) cat \"$HOME/${3##*/}\" 2> /dev/null;; default) echo \"$2\" > \"$HOME/${3##*/}\";; esac; exit 0");
         sandbox->write("clipstudio", "custom.desktop\n");
@@ -656,19 +714,100 @@ private slots:
         QCOMPARE(readFile(sandbox->path("clipstudio")), "csp-bridge-assets.desktop\n");
     }
 
-    void buildOfThePenFix()
+    // Pens
+
+    static QString pens(const Window &window)
     {
-        installWineTree();
+        for (const auto *label : window.findChildren<QLabel *>())
+            if (label->accessibleName() == "Pen support")
+                return label->text();
+        return "no label";
+    }
+
+    void pensAreReady()
+    {
+        installEverything();
         Window window(*profile);
-        window.showTab(Window::Pen);
-        Answers answers({press(No), press(Yes)});
-        QVERIFY(click(window, "Pen fix"));
+        window.preparePens();
+        QCOMPARE(pens(window), "Pen support for Paint is ready.");
+        for (const auto *button : window.findChildren<QPushButton *>()) // There is nothing to switch on.
+            QVERIFY(!button->text().contains("pen", Qt::CaseInsensitive) || button->text().contains("Open"));
+        QVERIFY(QDir(sandbox->path("data/csp-bridge/runners")).removeRecursively());
+        QCOMPARE(pens(Window(*profile)), "Bridge sets up pen support when you install or launch Paint.");
+    }
+
+    /// Bridge prepares them on its own. Only a problem needs the user.
+    void pensCannotBePrepared()
+    {
+        installEverything();
+        QVERIFY(QDir(sandbox->path("data/csp-bridge/runners")).removeRecursively());
+        sandbox->write("os-release", "ID=debian\n");
+        Window window(*profile);
+        Answers answers({press(Ok), [](QDialog *dialog) {
+            for (auto *button : dialog->findChildren<QPushButton *>())
+                if (button->text().remove('&') == "Start without pens")
+                    button->click();
+        }});
+        window.preparePens(); // As at the start of Bridge.
+        QTRY_COMPARE(notice(window), "Pen support is not ready. Missing build tools: gcc, g++, make, bison, flex, pkg-config, tar, xz, strip, "
+                                     "MinGW-w64. See Drawing tablet.");
+        COMPARE_PART(pens(window), "\nsudo apt install build-essential ");
+        QCOMPARE(answers.seen, QStringList());
         QVERIFY(isIdle(window));
-        QVERIFY(click(window, "Pen fix"));
-        COMPARE_PART(answers.seen.value(1), "Build the Wine 11.23 pen fix?: ");
-        QTRY_VERIFY(isIdle(window));
-        QCOMPARE(notice(window), "Missing build tool gcc. Install the development tools first.");
-        QCOMPARE(findButton(window, "Pen fix")->text().trimmed(), "Enable pen fix");
+
+        QVERIFY(click(window, "Launch Paint"));
+        QTRY_COMPARE(answers.seen.size(), 1);
+        COMPARE_PART(answers.seen[0], "CSP Bridge: Pen support is not ready. Missing build tools: ");
+        COMPARE_PART(answers.seen[0], "Then launch Paint again.");
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(wineCalls(), QStringList());
+        QVERIFY(click(window, "Launch Paint"));
+        QTRY_COMPARE(answers.seen.size(), 2);
+        QTRY_COMPARE(wineCalls(), QStringList("wine|" + profile->paint));
+    }
+
+    /// Another process does the work here.
+    void paintWaitsForItsPens()
+    {
+        installEverything();
+        QVERIFY(QDir(sandbox->path("data/csp-bridge/runners")).removeRecursively());
+        sandbox->write("cat.clip");
+        makeFolder(paths().config);
+        auto other = std::make_unique<Child>("lock", QStringList{paths().config + "/pens.lock", "exclusive"});
+        QVERIFY(other->ready);
+        Window window(*profile);
+        window.startPaint(sandbox->path("cat.clip"));
+        QCOMPARE(notice(window), "Paint starts as soon as pen support is ready.");
+        QTRY_COMPARE(pens(window), "Bridge prepares pen support for Paint. Waiting for pen support, which is already being built");
+        QVERIFY(isIdle(window)); // Everything else works.
+        QVERIFY(click(window, "Open Clip Studio"));
+        QTRY_COMPARE(wineCalls(), QStringList("wine|" + profile->studio));
+        sandbox->installPens();
+        other.reset();
+        QTRY_COMPARE(wineCalls().size(), 2);
+        QCOMPARE(wineCalls().last(), "wine|" + profile->paint + "|Z:" + QFileInfo(sandbox->path("cat.clip")).canonicalFilePath());
+        QCOMPARE(pens(window), "Pen support for Paint is ready.");
+    }
+
+    void anOldDriverWorksInTheMeantime()
+    {
+        installEverything();
+        const QString runners = sandbox->path("data/csp-bridge/runners/wine-11.23-r");
+        QVERIFY(QDir().rename(runners + QString::number(pendriver::Revision), runners + QString::number(pendriver::Revision - 1)));
+        makeFolder(paths().config);
+        const Child other("lock", {paths().config + "/pens.lock", "exclusive"});
+        QVERIFY(other.ready);
+        Window window(*profile);
+        window.show();
+        window.preparePens();
+        QVERIFY(click(window, "Launch Paint"));
+        QTRY_COMPARE(wineCalls(), QStringList("wine|" + profile->paint));
+        // Closing asks, because the work starts over next time.
+        Answers answers({press(No), press(Yes)});
+        QVERIFY(!window.close());
+        QVERIFY(window.isVisible());
+        QVERIFY(window.close());
+        COMPARE_PART(answers.seen.value(0), "Close CSP Bridge?: Bridge is still preparing pen support.");
     }
 
     void linkFromTheStore()
@@ -788,7 +927,7 @@ private slots:
         QVERIFY(click(*store, "Close embedded shop"));
         QCOMPARE(web->open, 0);
         QVERIFY(click(*store, "Browse Assets"));
-        QCOMPARE(opened.last(), QString(AssetsPage));
+        QCOMPARE(opened.last(), assetsPage());
         store.reset();
         QCOMPARE(web->open, 0);
     }

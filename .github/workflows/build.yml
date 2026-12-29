@@ -1,0 +1,59 @@
+# Installs the packages with the command from the documentation, builds Bridge and runs the offline tests.
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04
+            prepare: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+            tests: apt-get install -y --no-install-recommends ninja-build libxi-dev dbus fonts-dejavu-core
+            options: -y --no-install-recommends
+          - name: Debian 13
+            image: debian:13
+            prepare: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+            tests: apt-get install -y --no-install-recommends ninja-build libxi-dev dbus fonts-dejavu-core
+            options: -y --no-install-recommends
+          - name: Fedora
+            image: fedora:latest
+            prepare: dnf install -y git
+            tests: dnf install -y ninja-build libXi-devel dbus-daemon libubsan dejavu-sans-fonts
+            options: -y --setopt=install_weak_deps=False
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed
+            prepare: zypper --non-interactive install --force-resolution git tar gzip gawk
+            tests: zypper --non-interactive install --no-recommends ninja libXi-devel dbus-1-daemon dbus-1-tools dejavu-fonts
+          - name: Arch Linux
+            image: archlinux:latest
+            prepare: pacman -Syu --noconfirm git
+            tests: pacman -S --noconfirm --needed ninja libxi ttf-dejavu
+            options: --noconfirm
+    steps:
+      - run: ${{ matrix.prepare }}
+      - uses: actions/checkout@v5
+      - name: Install the documented packages
+        run: |
+          command=$(./install --packages | sed 's/^sudo //; s/^zypper install/zypper --non-interactive install --no-recommends/')
+          echo "$command ${{ matrix.options }}"
+          $command ${{ matrix.options }}
+      - run: ${{ matrix.tests }}
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --parallel 4 --output-on-failure
+        env:
+          LANG: C.UTF-8

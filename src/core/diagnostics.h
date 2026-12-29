@@ -38,6 +38,11 @@ private:
 /// Numbers of the driver, in the order of `enum bridge_counter` in wintab_shared.h.
 extern const std::vector<QByteArray> DriverFields;
 
+/// File name of the compiled probe, which changes with its source.
+QString probeName();
+/// Compiles it in a folder.
+void buildProbe(const QString &folder, const QStringList &compiler, const QStringList &libraries, const CommandOptions &options);
+
 /// One line of the probe. Anything else, such as Wine's own output, gives nothing.
 std::optional<Sample> parseSample(const QByteArray &line);
 /// One word for the state of a sample.

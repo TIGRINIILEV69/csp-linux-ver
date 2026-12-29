@@ -70,7 +70,7 @@ private:
         if (target.scheme() != "https" || !QStringList{"accounts.google.com", "appleid.apple.com",
                                                        "account.apple.com"}.contains(target.host()))
             return false;
-        const bool ok = QDesktopServices::openUrl(QUrl(QString(AssetsPage) + "download-list"));
+        const bool ok = QDesktopServices::openUrl(QUrl(assetsPage("download-list")));
         events.problem(ok ? "Choose Google or Apple in your browser and continue shopping there."
                           : "Could not open the sign-in page. Check your default browser.");
         return true;

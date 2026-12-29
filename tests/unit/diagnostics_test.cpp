@@ -7,6 +7,7 @@
 
 #include <ctime>
 #include <numeric>
+#include <set>
 
 using namespace bridge;
 using namespace bridge::diagnostics;
@@ -245,6 +246,7 @@ private slots:
         QTest::addColumn<int>("revision");
         const QByteArray start = "7f00 r-xp 00000000 00:1f 1 ", end = "/lib/wine/x86_64-unix/winex11.so";
         QTest::newRow("new") << start + "/home/a/.local/share/csp-bridge/runners/wintab-11.23-r12-0123456789" + end << 12;
+        QTest::newRow("complete Wine") << start + "/home/a/.local/share/csp-bridge/runners/wine-11.23-r14" + end << 14;
         QTest::newRow("first") << start + "/home/a/.local/share/csp-bridge/runners/wintab-11.23-0123456789" + end << 1;
         QTest::newRow("system") << start + "/usr/lib/wine/x86_64-unix/winex11.so" << 0;
         QTest::newRow("misleading home") << start + "/home/wintab-11.23-r5-x/wine" + end << 0;
@@ -446,7 +448,7 @@ private slots:
         const QString probe = entries(paths().cache).value(0);
         QVERIFY(QRegularExpression("^monitor-[0-9a-f]{16}\\.exe\\.so$").match(probe).hasMatch());
         QCOMPARE(entries(paths().cache).size(), 1);
-        QCOMPARE(sandbox->calls(), QStringList({"wine|--version", "wineg++|-m64|-O2|probe.cpp|-o|monitor.exe|-lXdamage|-lXi|-lX11|-luser32",
+        QCOMPARE(sandbox->calls(), QStringList({"wine|--version", "wineg++|-m64|-O2|-w|probe.cpp|-o|monitor.exe|-lXdamage|-lXi|-lX11|-luser32",
                                                 "wine|" + paths().cache + "/" + probe + "|" + pid}));
         QCOMPARE(sandbox->variable("wine", "WINEPREFIX"), profile->prefix);
     }

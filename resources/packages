@@ -1,0 +1,25 @@
+# Packages of each distribution family. ./install and the program read this file.
+#   bridge   to build CSP Bridge
+#   pens     to build the changed Wine for pen support
+#   desktop  for browser links and drawing files
+#   wine     only if there is no pen support
+
+arch bridge base-devel cmake qt6-base qt6-svg qt6-webengine
+arch pens base-devel mingw-w64-gcc alsa-lib dbus fontconfig freetype2 gnutls libglvnd libpulse libx11 libxcomposite libxcursor libxdamage libxext libxfixes libxi libxinerama libxrandr libxrender libxxf86vm mesa vulkan-headers vulkan-icd-loader
+arch desktop xdg-utils
+arch wine wine
+
+debian bridge build-essential cmake libgl-dev qt6-base-dev libqt6svg6-dev libqt6sql6-sqlite qt6-webengine-dev
+debian pens build-essential bison flex pkg-config xz-utils gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 libasound2-dev libdbus-1-dev libegl-dev libfontconfig-dev libfreetype-dev libgl-dev libgnutls28-dev libpulse-dev libudev-dev libvulkan-dev libx11-dev libxcomposite-dev libxcursor-dev libxdamage-dev libxext-dev libxfixes-dev libxi-dev libxinerama-dev libxrandr-dev libxrender-dev libxxf86vm-dev
+debian desktop xdg-utils
+debian wine wine wine32:i386
+
+fedora bridge gcc-c++ cmake qt6-qtbase-devel qt6-qtsvg-devel qt6-qtwebengine-devel
+fedora pens gcc gcc-c++ make bison flex pkgconf-pkg-config xz mingw32-gcc mingw64-gcc alsa-lib-devel dbus-devel fontconfig-devel freetype-devel gnutls-devel libglvnd-devel pulseaudio-libs-devel systemd-devel vulkan-headers vulkan-loader-devel libX11-devel libXcomposite-devel libXcursor-devel libXdamage-devel libXext-devel libXfixes-devel libXi-devel libXinerama-devel libXrandr-devel libXrender-devel libXxf86vm-devel
+fedora desktop xdg-utils
+fedora wine wine
+
+suse bridge gcc-c++ cmake qt6-base-devel qt6-svg-devel qt6-sql-sqlite qt6-webenginewidgets-devel
+suse pens gcc gcc-c++ make bison flex pkgconf-pkg-config xz clang lld alsa-devel dbus-1-devel fontconfig-devel freetype2-devel libgnutls-devel libglvnd-devel libpulse-devel systemd-devel vulkan-devel libX11-devel libXcomposite-devel libXcursor-devel libXdamage-devel libXext-devel libXfixes-devel libXi-devel libXinerama-devel libXrandr-devel libXrender-devel libXxf86vm-devel
+suse desktop xdg-utils
+suse wine wine

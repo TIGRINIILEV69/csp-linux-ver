@@ -9,6 +9,8 @@
 //   mask              print the X server's idea of the pressed pointer buttons
 //   panel             reserve a 30-pixel desktop panel below the work area
 //   at NAME X Y       check a window's position on the X server
+//   look NAME         print its place on the X server and the box of its shape
+//   fullscreen NAME 0|1   start or end full screen, as the window menu of KDE does
 //   unmanaged NAME    check that a helper bypasses the window manager
 //   transient NAME PARENT   check WM_TRANSIENT_FOR
 //   skip|switchable NAME   check KDE's skip-switcher hint
@@ -17,6 +19,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/shape.h>
 #include <poll.h>
 
 #include <iostream>
@@ -27,8 +30,11 @@ namespace {
 
 Display *display;
 Window root, foreign;
-Atom active, moveresize, moveWindow, protocols, takeFocus, wmState, skipSwitcher, netState, maxVert, maxHorz;
+Atom active, moveresize, moveWindow, protocols, takeFocus, wmState, skipSwitcher, netState, maxVert, maxHorz, fullScreen;
 int workHeight = 1080;
+Window special; // the window that is maximized or in full screen
+bool isMaximized, isFullScreen;
+XRectangle floating;
 
 /// A window can close between two requests.
 int ignoreError(Display *, XErrorEvent *)
@@ -102,6 +108,42 @@ unsigned pressedButtons()
     return (mask >> 8) & 7;
 }
 
+std::string place(int x, int y, unsigned width, unsigned height)
+{
+    std::ostringstream text;
+    text << x << ' ' << y << ' ' << width << ' ' << height;
+    return text.str();
+}
+
+/// Gives a window the size and the properties of its new state.
+void changeState(Window window, bool maximize, bool full)
+{
+    const bool wasFloating = !isMaximized && !isFullScreen;
+    if (wasFloating) {
+        XWindowAttributes now{};
+        XGetWindowAttributes(display, window, &now);
+        floating = {short(now.x), short(now.y), static_cast<unsigned short>(now.width), static_cast<unsigned short>(now.height)};
+    }
+    special = maximize || full ? window : None;
+    isMaximized = maximize;
+    isFullScreen = full;
+    if (maximize && full)
+        setProperty(window, netState, XA_ATOM, {maxVert, maxHorz, fullScreen});
+    else if (maximize)
+        setProperty(window, netState, XA_ATOM, {maxVert, maxHorz});
+    else if (full)
+        setProperty(window, netState, XA_ATOM, {fullScreen});
+    else
+        XDeleteProperty(display, window, netState);
+    if (full)
+        XMoveResizeWindow(display, window, 0, 0, 1920, 1080);
+    else if (maximize)
+        XMoveResizeWindow(display, window, 0, 0, 1920, unsigned(workHeight));
+    else if (!wasFloating)
+        XMoveResizeWindow(display, window, floating.x, floating.y, floating.width, floating.height);
+    XSync(display, False);
+}
+
 /// Runs one command and returns the answer.
 std::string run(const std::string &line)
 {
@@ -142,6 +184,18 @@ std::string run(const std::string &line)
         XWindowAttributes attributes{};
         if (what == "at" && words >> x >> y && XGetWindowAttributes(display, target, &attributes))
             return attributes.x == x && attributes.y == y ? "ok" : "error";
+        if (what == "look" && XGetWindowAttributes(display, target, &attributes)) {
+            Bool shaped, clipped;
+            int left, top, ignored;
+            unsigned across, down, unused;
+            XShapeQueryExtents(display, target, &shaped, &left, &top, &across, &down, &clipped, &ignored, &ignored, &unused, &unused);
+            return "look " + place(attributes.x, attributes.y, unsigned(attributes.width), unsigned(attributes.height)) + " shape "
+                   + (shaped ? place(left, top, across, down) : "none");
+        }
+        if (what == "fullscreen" && words >> x) {
+            changeState(target, isMaximized, x);
+            return "ok";
+        }
         if (what == "unmanaged" && XGetWindowAttributes(display, target, &attributes))
             return attributes.override_redirect ? "ok" : "error";
         Window owner;
@@ -165,6 +219,21 @@ std::string run(const std::string &line)
     return "error";
 }
 
+/// ICCCM 4.1.5. Wine sends no further changes until it knows how the last one ended.
+void refuse(const XConfigureRequestEvent &request)
+{
+    XWindowAttributes now{};
+    XGetWindowAttributes(display, request.window, &now);
+    XEvent event = {};
+    event.xconfigure.type = ConfigureNotify;
+    event.xconfigure.event = event.xconfigure.window = request.window;
+    event.xconfigure.x = now.x;
+    event.xconfigure.y = now.y;
+    event.xconfigure.width = now.width;
+    event.xconfigure.height = now.height;
+    XSendEvent(display, request.window, False, StructureNotifyMask, &event);
+}
+
 void handle(const XEvent &event)
 {
     if (event.type == MapRequest) {
@@ -172,6 +241,8 @@ void handle(const XEvent &event)
         setProperty(window, wmState, wmState, {long(NormalState), long(None)});
         XMapWindow(display, window);
         activate(window);
+    } else if (event.type == ConfigureRequest && event.xconfigurerequest.window == special) {
+        refuse(event.xconfigurerequest);
     } else if (event.type == ConfigureRequest) {
         const XConfigureRequestEvent &request = event.xconfigurerequest;
         XWindowChanges changes = {request.x, request.y, request.width, request.height,
@@ -190,12 +261,9 @@ void handle(const XEvent &event)
     } else if (event.type == ClientMessage && event.xclient.message_type == netState) {
         const auto &message = event.xclient;
         if (Atom(message.data.l[1]) == maxVert && Atom(message.data.l[2]) == maxHorz) {
-            if (message.data.l[0]) {
-                setProperty(message.window, netState, XA_ATOM, {maxVert, maxHorz});
-                XMoveResizeWindow(display, message.window, 0, 0, 1920, workHeight);
-            } else {
-                XDeleteProperty(display, message.window, netState);
-            }
+            changeState(message.window, message.data.l[0], isFullScreen);
+        } else if (Atom(message.data.l[1]) == fullScreen) {
+            changeState(message.window, isMaximized, message.data.l[0]);
         }
     } else if (event.type == ButtonPress) {
         std::cout << "foreign press" << std::endl;
@@ -210,7 +278,7 @@ void announce()
     XStoreName(display, window, "rig-wm");
     setProperty(window, check, XA_WINDOW, {window});
     setProperty(root, check, XA_WINDOW, {window});
-    setProperty(root, atom("_NET_SUPPORTED"), XA_ATOM, {active, moveresize, moveWindow, skipSwitcher, check, netState, maxVert, maxHorz});
+    setProperty(root, atom("_NET_SUPPORTED"), XA_ATOM, {active, moveresize, moveWindow, skipSwitcher, check, netState, maxVert, maxHorz, fullScreen});
     XSelectInput(display, root, SubstructureRedirectMask | SubstructureNotifyMask);
     XSync(display, False);
 }
@@ -235,6 +303,7 @@ int main()
     netState = atom("_NET_WM_STATE");
     maxVert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
     maxHorz = atom("_NET_WM_STATE_MAXIMIZED_HORZ");
+    fullScreen = atom("_NET_WM_STATE_FULLSCREEN");
     announce();
     std::cout << "ready" << std::endl;
 

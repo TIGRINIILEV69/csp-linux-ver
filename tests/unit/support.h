@@ -1,6 +1,7 @@
 // Shared by the offline tests: a private home with fake programs, and stand-ins for other processes.
 #pragma once
 
+#include "pendriver.h"
 #include "runtime.h"
 
 #include <QCoreApplication>
@@ -23,6 +24,20 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
+namespace QTest {
+/// Later versions of Qt compare these themselves.
+inline bool qCompare(const QString &actual, const char *expected, const char *actualText, const char *expectedText, const char *file, int line)
+{
+    return qCompare(actual, QString::fromUtf8(expected), actualText, expectedText, file, line);
+}
+inline bool qCompare(QStringView actual, const char *expected, const char *actualText, const char *expectedText, const char *file, int line)
+{
+    return qCompare(actual.toString(), expected, actualText, expectedText, file, line);
+}
+} // namespace QTest
+#endif
 
 namespace test {
 
@@ -76,6 +91,10 @@ public:
         qputenv("HOME", home().toLocal8Bit());
         qputenv("PATH", path("usr/bin").toLocal8Bit());
         qputenv("CSP_BRIDGE_WINE_ROOT", path("usr").toLocal8Bit());
+        qputenv("CSP_BRIDGE_OS_RELEASE", path("os-release").toLocal8Bit()); // An unknown distribution
+        qputenv("CSP_BRIDGE_SYSFS", path("sys").toLocal8Bit());
+        qputenv("CSP_BRIDGE_LIBWACOM", path("libwacom").toLocal8Bit());
+        qputenv("LC_ALL", "C.UTF-8");
         for (const char *name : {"CSP_BRIDGE_XI2", "CSP_BRIDGE_SAVE", "CSP_BRIDGE_SYSTEM_WINE", "CSP_BRIDGE_WINTAB_COUNTERS", "WINEPREFIX", "DISPLAY",
                                  "WAYLAND_DISPLAY", "BRIDGE_TEST_PART", "BRIDGE_TEST_MAP", "BRIDGE_TEST_LATE_NAME"})
             qunsetenv(name);
@@ -124,6 +143,16 @@ printf '%s\n' "$line" >> "$HOME/calls"
         const QString common = "case \"${0##*/} $1\" in winepath*) echo \"Z:$2\";; *--version) echo '" + version + "';; esac\n";
         for (const char *name : {"wine", "wineserver", "winepath"})
             fake(name, common + code);
+    }
+
+    /// A complete private Wine that runs the same fake programs, so that nothing has to be prepared for pens.
+    void installPens() const
+    {
+        const QString folder = path("data/csp-bridge/runners/wine-11.23-r%1/").arg(bridge::pendriver::Revision);
+        write(QDir(home()).relativeFilePath(folder + "lib/wine/x86_64-unix/winex11.so"));
+        QDir().mkpath(folder + "bin");
+        for (const char *name : {"wine", "wineserver", "winepath", "wineboot"})
+            QFile::link(path("usr/bin/") + name, folder + "bin/" + name);
     }
 
     /// Arguments of all fake programs so far, such as "wine|reg|add".

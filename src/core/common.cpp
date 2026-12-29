@@ -2,16 +2,21 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryFile>
+#include <QThread>
 
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -30,6 +35,13 @@ QString folder(const char *variable, const QString &fallback)
 {
     const QString value = qEnvironmentVariable(variable);
     return value.isEmpty() ? QDir::homePath() + fallback : value;
+}
+
+/// Runs in a new process. QProcess can close our files itself, but Qt 6.4 has no such option, and 6.8 then hides that a
+/// program did not start.
+void keepFiles()
+{
+    syscall(SYS_close_range, 3, ~0U, 4 /* CLOSE_RANGE_CLOEXEC */);
 }
 
 /// The end of a file. Long logs have their reason there.
@@ -63,10 +75,16 @@ void saveEnvironment()
 
 void isolate(QProcess &process)
 {
-    process.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
+    process.setChildProcessModifier(keepFiles);
     process.setStandardInputFile(QProcess::nullDevice());
     process.setStandardOutputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
+}
+
+void stopIfCancelled()
+{
+    if (QThread::currentThread()->isInterruptionRequested())
+        throw Error("Cancelled.");
 }
 
 QString command(const QStringList &arguments, const CommandOptions &options)
@@ -79,6 +97,11 @@ QString command(const QStringList &arguments, const CommandOptions &options)
         throw Error("Cannot create a temporary file. Check the free space in " + QDir::tempPath() + ".");
     QProcess process;
     isolate(process);
+    if (options.background)
+        process.setChildProcessModifier([] {
+            keepFiles();
+            setpriority(PRIO_PROCESS, 0, 10);
+        });
     process.setProgram(arguments.first());
     process.setArguments(arguments.mid(1));
     process.setProcessEnvironment(options.environment);
@@ -88,16 +111,41 @@ QString command(const QStringList &arguments, const CommandOptions &options)
     process.start();
     if (!process.waitForStarted())
         throw Error("Cannot run " + name + ". " + process.errorString());
-    if (!process.waitForFinished(options.seconds * 1000)) {
-        process.kill();
-        process.waitForFinished();
-        throw Error(name + " timed out. Check for an open dialog.");
+    QFile log(output.fileName());
+    const bool counting = options.progress && log.open(QIODevice::ReadOnly);
+    qint64 lines = 0;
+    const auto count = [&] {
+        for (QByteArray part; counting && !(part = log.read(1 << 20)).isEmpty();)
+            lines += part.count('\n');
+        if (counting)
+            options.progress(lines);
+    };
+    QElapsedTimer clock;
+    clock.start();
+    while (!process.waitForFinished(1000)) {
+        if (clock.elapsed() >= options.seconds * 1000LL) {
+            process.kill();
+            process.waitForFinished();
+            throw Error(name + " timed out. Check for an open dialog.");
+        }
+        if (QThread::currentThread()->isInterruptionRequested()) {
+            process.terminate(); // make ends its compilers.
+            if (!process.waitForFinished(10000))
+                process.kill();
+            process.waitForFinished();
+            stopIfCancelled();
+        }
+        count();
     }
+    count();
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode()) {
         QString text = tail(errors.fileName());
         if (text.isEmpty())
             text = tail(output.fileName());
-        const QString reason = text.section('\n', -1).trimmed().left(250);
+        // make and configure end with a summary. The cause comes earlier.
+        static const QRegularExpression cause("^.*\\berror: .*$", QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
+        const QRegularExpressionMatch found = cause.match(text);
+        const QString reason = (found.hasMatch() ? found.captured() : text.section('\n', -1)).trimmed().left(250);
         throw Error(QString("%1 exited with code %2. %3")
                         .arg(name)
                         .arg(process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1)

@@ -35,16 +35,30 @@ static bool fillsArea(const RECT &rect, const RECT &area)
            && area.top - rect.top + rect.bottom - area.bottom <= 2 * (GetSystemMetrics(SM_CYSIZEFRAME) + padding);
 }
 
+// Bridge up to 0.2.5 shrank Paint to 90% of the work area at every start.
+// Paint remembers that size, but nobody chose it.
+static bool shrunk(const RECT &rect, const RECT &work)
+{
+    const int w = work.right - work.left, h = work.bottom - work.top;
+    return rect.left == work.left + w / 20 && rect.top == work.top + h / 20
+           && rect.right - rect.left == w * 9 / 10 && rect.bottom - rect.top == h * 9 / 10;
+}
+
 int main(int argc, char **argv)
 {
     SetProcessDPIAware();
-    const bool windowed = argc > 1 && !lstrcmpA(argv[1], "--windowed");
+    // Maximize a frame that is as large as the screen. Then Paint's own border
+    // stays outside, the panel stays usable, and Restore Down has a use.
+    const bool fill = argc > 1 && !lstrcmpA(argv[1], "--windowed");
     const bool cursorOnly = argc > 1 && !lstrcmpA(argv[1], "--cursor-only");
     const DWORD start = GetTickCount();
     RECT previous{};
     int stable = 0;
     int changes = 0;
-    while (GetTickCount() - start < 30000) {
+    // Paint loads in an 800x600 frame, maximizes it, and only then returns to
+    // the size from last time. That can take a few seconds.
+    const int settled = fill ? 24 : 4;
+    while (GetTickCount() - start < 60000) {
         Sleep(250);
         HWND window = paintFrame();
         if (!window) continue;
@@ -55,7 +69,6 @@ int main(int argc, char **argv)
             std::printf("%p\n", xid);
             return 0;
         }
-        // Paint shows a temporary 800x600 frame while loading its workspace.
         // Wait for the UI thread and avoid interrupting dialogs or strokes.
         if (!IsWindowEnabled(window) || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)
             || !SendMessageTimeoutA(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 150, nullptr)) {
@@ -64,32 +77,24 @@ int main(int argc, char **argv)
         }
         const DWORD style = GetWindowLongA(window, GWL_STYLE);
         if ((style & WS_CAPTION) != WS_CAPTION || !(style & WS_THICKFRAME)) return 0;
-        if (windowed && IsZoomed(window)) {
-            if (++changes > 4) return 1;
-            ShowWindowAsync(window, SW_RESTORE);
-            stable = 0;
-            continue;
-        }
         MONITORINFO info{};
         info.cbSize = sizeof(info);
         RECT rect{};
         if (!GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTONULL), &info)
             || !GetWindowRect(window, &rect)) return 1;
-        // On KDE a restored frame can still fill the area above the panel.
         const RECT &work = info.rcWork;
-        if (IsZoomed(window) || (!fillsArea(rect, info.rcMonitor) && !fillsArea(rect, work))) {
+        if (!fill || IsZoomed(window)
+            || (!fillsArea(rect, info.rcMonitor) && !fillsArea(rect, work) && !shrunk(rect, work))) {
             if (!EqualRect(&rect, &previous)) stable = 0;
             previous = rect;
-            if (++stable < 4) continue;
+            if (++stable < settled) continue;
             std::printf("%p\n", xid);
             return 0;
         }
         stable = 0;
-        int w = work.right - work.left, h = work.bottom - work.top;
-        if (w <= 0 || h <= 0 || ++changes > 4) return 1;
-        if (!SetWindowPos(window, nullptr, work.left + w / 20, work.top + h / 20,
-                          w * 9 / 10, h * 9 / 10, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)) return 1;
-        // SetWindowPos is asynchronous. Check the actual result on the next poll.
+        if (++changes > 4) return 1;
+        // This is asynchronous. The next poll checks the actual result.
+        ShowWindowAsync(window, SW_MAXIMIZE);
     }
     return 2;
 }

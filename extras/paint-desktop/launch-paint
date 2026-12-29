@@ -13,7 +13,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
     if paint_running; then
         export WINEPREFIX="$HOME/.local/share/csp-2.0/prefix" WINEDEBUG=-all
         # Bridge handles sizing once, including the CSP_BRIDGE_WINDOWED opt-out.
-        xid=$(wine "$base/paint-window.exe.so" --cursor-only) || exit 0
+        # Pen support can have its own Wine, and only that one can look into its prefix.
+        wine=$("$base/csp-bridge" status | sed -n 's/^Paint runner \//\//p')
+        xid=$("${wine:-wine}" "$base/paint-window.exe.so" --cursor-only) || exit 0
         if [ -n "$xid" ] && [ -x "$base/paint-cursor" ]; then
             exec "$base/paint-cursor" "$xid"
         fi

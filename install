@@ -1,7 +1,41 @@
 #!/bin/sh
-# Builds CSP Bridge and installs it for this user. Options go to "csp-bridge register".
+# Builds CSP Bridge and the Wine that pens need, and installs both for this user.
+# "./install --packages" only prints the command that installs what this needs. Other options go to "csp-bridge register".
 set -eu
 cd "$(dirname "$0")"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build --parallel
-exec build/csp-bridge register "$@"
+
+packages() {
+    names() {
+        list=
+        for name in $(sed -n "s/^$1 \(bridge\|pens\|desktop\) //p" resources/packages); do
+            case " $list " in *" $name "*) ;; *) list="$list $name" ;; esac
+        done
+        echo "${list# }"
+    }
+    system=$(. "${CSP_BRIDGE_OS_RELEASE:-/etc/os-release}" && echo " $ID ${ID_LIKE:-} ")
+    case $system in
+    *" arch "*) echo "sudo pacman -S --needed $(names arch)" ;;
+    *" debian "* | *" ubuntu "*) echo "sudo apt install $(names debian)" ;;
+    *" fedora "*) echo "sudo dnf install $(names fedora)" ;;
+    *suse*) echo "sudo zypper install $(names suse)" ;;
+    *) echo "# This distribution is unknown. The names for others are in $(pwd)/resources/packages" ;;
+    esac
+}
+
+if [ "${1:-}" = --packages ]; then
+    packages
+    exit
+fi
+if [ "$(id -u)" = 0 ]; then
+    echo "Run ./install as your normal user, without sudo." >&2
+    exit 1
+fi
+missing() {
+    printf '\n%s If something is missing, run this and then ./install again:\n\n  %s\n\n' "$1" "$(packages)" >&2
+    exit 1
+}
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && cmake --build build --parallel || missing "The build failed."
+build/csp-bridge register "$@"
+echo "Preparing pen support. This takes a few minutes, or up to an hour on a slow computer."
+build/csp-bridge pen-fix || missing "CSP Bridge is installed, but pen support is not ready."
+echo "Open CSP Bridge in the application menu."

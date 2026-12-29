@@ -4,7 +4,7 @@ Three layers, from fast to complete. None needs an account, and only the last on
 
 | Layer | Needs | Time | Covers |
 | --- | --- | --- | --- |
-| Offline tests | CMake, Qt 6.6 with its test module, a C and C++ compiler, XInput2 headers | 5 s | Launcher, interface and the driver's C code with a scripted X server |
+| Offline tests | CMake, Qt 6.4 with its test module (6.6 for all of them), a C and C++ compiler, XInput2 headers, `libubsan` on Fedora | 5 s | Launcher, interface and the driver's C code with a scripted X server |
 | Simulated pen display | The driver, wineg++, Xwayland, wayland-scanner and wayland-protocols | 1 min | The real driver in real Wine |
 | Checklist | Clip Studio Paint and a tablet | 10 min | Everything the simulation cannot know |
 
@@ -43,7 +43,7 @@ It does not touch the desktop session. The compositor has a private runtime fold
 
 ```sh
 build/csp-bridge pen-fix
-export BRIDGE_RIG_WINE=$(ls -d ~/.local/share/csp-bridge/runners/*-r13-*/bin/wine)
+export BRIDGE_RIG_WINE=$(build/csp-bridge status | sed -n 's/^Paint runner //p')
 ctest --test-dir build --label-regex rig --parallel 6 --output-on-failure
 ```
 
@@ -59,11 +59,21 @@ The `TitleBar` group has the test window issue a caption move on a press. The si
 
 The `Desktop` group creates a window with Paint’s frame class on a simulated display with a 30-pixel panel. It checks left and right tiling, maximization, dragging away to restore, and pen release. It also opens Wine’s real Save As dialog, checks Details view and the path before and after navigating up, resizes and cancels, then reopens it and verifies the returned filename, extension and filter. The test application does not write a drawing.
 
-When the runner contains the startup helper, `Launcher` checks three startup sequences. One window fills the entire monitor. The other two start at 800×600, pause during loading and then fill the 1920×1050 work area above a simulated KDE panel, with and without four-pixel resize borders. All three must resize to 90% of the available work area.
+The `Frame` group has a window that draws its own title bar and cuts off its border as Paint does. It checks the size and shape of the window on the X server and inside Wine when it is maximized, in full screen from both states, and back. Clicks in the outermost corners must arrive in place. Revision 13 fails all four tests with the reported gap of 4 pixels.
+
+When the runner contains the startup helper, `Launcher` checks three startup sequences. One window fills the entire monitor. The other two start at 800×600, pause during loading and then fill the 1920×1050 work area above a simulated KDE panel, with and without four-pixel resize borders. All three must end up maximized.
 
 The first sequence also creates a layered 1×1 owner, a menu and a dialog using Paint's actual window classes. Only the owner bypasses the window manager. The dialog must point to the editor as its transient parent. KDE's skip-switcher hint must be set on the menu and clear on the dialog.
 
 A random session plays 40 actions: taps, strokes, clicks, lost releases, focus changes, pauses, and mouse clicks beside a resting pen or right after it. It then checks that no click was invented or moved, that every press ended, that packets came only while the pen was announced and that both devices still work. If one fails, the test prints the actions.
+
+### Results for 0.3.0
+
+Revision 14, once as the changed driver next to the Wine of Arch and once as the complete private Wine: all groups pass, and 300 of 300 random sessions each.
+
+The real Clip Studio Paint 2.0.6 (trial, without an account) was started with both in a headless KWin 6.8.4 with a simulated pen, a mouse and a 44-pixel panel. Checked there: no pixel of the desktop at the edges when maximized, in full screen and back; the size after a restart; title bar drags to the edges and away; taking turns between pen and mouse; the companion app and its sign-in window; the diagnostics.
+
+Bridge itself was built with its documented packages, and passed the offline tests, on the distributions in [build.yml](../.github/workflows/build.yml).
 
 ### Results for 0.2.1
 
@@ -116,9 +126,9 @@ Time from the input device to the application's message, measured in that KWin s
 
 On KDE with a dark theme, open **Open file** in Bridge. Check normal, alternate and selected rows. Launch Paint 2.0.6 and leave Bridge open. Verify distinct Bridge and Paint icons, no blank Alt+Tab entries and a working **File → New** dialog. Drag Paint partly off the left, right and bottom edges and back. Check that the next click works.
 
-Drag the title bar to the top, then back down. Drop it on each side edge with the mouse and pen. Check the panel remains visible, the floating size returns and palettes stay independent. On a second monitor, repeat using that monitor’s edges. In **File → Save As**, check the folder path, visit Pictures and a subfolder, then go up. Change format and cancel. Reopen, save a new test drawing as `.clip`, then check the overwrite prompt and cancel it.
+Paint has to fill the screen when maximized, and in the full screen of KDE (**More Actions → Fullscreen** in its window menu). Nothing of the desktop may show at the edges. Drag the title bar to the top, then back down. Drop it on each side edge with the mouse and pen. Check the panel remains visible, the floating size returns and palettes stay independent. On a second monitor, repeat using that monitor’s edges. In **File → Save As**, check the folder path, visit Pictures and a subfolder, then go up. Change format and cancel. Reopen, save a new test drawing as `.clip`, then check the overwrite prompt and cancel it.
 
-Update the pen fix, turn on **Installation → Start diagnostics** and open Paint from Bridge. Choose **File → Preferences → Tablet → Wintab** and a brush whose size follows the pressure. After each step click a menu with the mouse and draw one stroke with the pen.
+Check that **Drawing tablet** lists the tablet and says that pen support is ready. Turn on **Installation → Start diagnostics** and open Paint from Bridge. Choose **File → Preferences → Tablet → Wintab** and a brush whose size follows the pressure. After each step click a menu with the mouse and draw one stroke with the pen.
 
 1. Draw with the pen, then use the mouse. Repeat a few times, quickly.
 2. Press the pen on the canvas and lift it over a window title bar, a desktop panel and a window of another application.

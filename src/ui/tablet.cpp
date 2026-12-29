@@ -1,9 +1,8 @@
 #include "tablet.h"
 
 #include "common.h"
-#include "pendriver.h"
+#include "tablets.h"
 
-#include <QFileInfo>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QProcess>
@@ -20,6 +19,18 @@ QString percent(double value)
 }
 
 } // namespace
+
+QList<std::pair<QString, QStringList>> settingsPages()
+{
+    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toUpper();
+    if (desktop.contains("KDE") && !which("kcmshell6").isEmpty())
+        return {{"Tablet settings", {"kcmshell6", "kcm_tablet"}}, {"Display scaling", {"kcmshell6", "kcm_kscreen"}}};
+    if (desktop.contains("GNOME") && !which("gnome-control-center").isEmpty())
+        return {{"Tablet settings", {"gnome-control-center", "wacom"}}, {"Display scaling", {"gnome-control-center", "display"}}};
+    if (desktop.contains("CINNAMON") && !which("cinnamon-settings").isEmpty())
+        return {{"Tablet settings", {"cinnamon-settings", "wacom"}}, {"Display scaling", {"cinnamon-settings", "display"}}};
+    return {};
+}
 
 ScreenChoices screenChoices(const QList<Display> &screens, const kde::Displays &displays)
 {
@@ -131,28 +142,35 @@ void Pad::paintEvent(QPaintEvent *)
     }
 }
 
-Tablet::Tablet() : pen(new Combo), screen(new Combo), warning(label("", "notice", true)), fixNote(label("", "sub", true))
+Tablet::Tablet() : devices(label("", "", true)), mapping(new QWidget), pen(new Combo), screen(new Combo),
+                   warning(label("", "notice", true)), support(label("", "sub", true))
 {
     auto *page = column(this, 0, 15);
-    auto *tools = card(page, "Pen mapping", "Choose the screen under the pen. This setting affects all KDE apps.", "tablet");
+    auto *tools = card(page, "Your tablet", "Tablets that Linux reports. Paint uses the same input.", "tablet");
+    devices->setAccessibleName("Connected tablets");
+    auto *found = row({devices, button("", [this] { refresh(); }, {"refresh", "icon", "Refresh devices"})});
+    found->setStretch(0, 1);
+    tools->addLayout(found);
+
+    // KDE lets other programs choose the screen. Elsewhere its settings do that.
+    auto *choice = column(mapping, 0, 8);
+    choice->addWidget(label("Screen under the pen. This setting affects all KDE apps."));
     pen->setMinimumWidth(170);
     connect(pen, &Combo::currentIndexChanged, this, &Tablet::showMapping);
-    apply = button("Apply", [this] { applyMapping(); }, {.style = "primary"});
-    tools->addLayout(row({pen, screen, apply, button("", [this] { refresh(); }, {"refresh", "icon", "Refresh devices"})}));
+    apply = button("Apply", [this] { applyMapping(); });
+    choice->addLayout(row({pen, screen, apply, Stretch()}));
+    tools->addWidget(mapping);
     warning->hide();
     tools->addWidget(warning);
+
+    support->setAccessibleName("Pen support");
+    support->setTextInteractionFlags(Qt::TextSelectableByMouse); // It can have a command for the terminal.
+    tools->addWidget(support);
     auto *actions = row({});
-    if (!which("kcmshell6").isEmpty())
-        for (const auto &[text, module] : {std::pair{"Display scaling", "kcm_kscreen"}, {"Tablet settings", "kcm_tablet"}})
-            actions->addWidget(button(text, [module] { QProcess::startDetached("kcmshell6", {module}); }, {.icon = "external"}));
-    fix = button("Enable pen fix", [this] { emit fixRequested(); }, {.icon = "pen"});
-    fix->setAccessibleName("Pen fix");
-    fix->hide();
-    actions->addWidget(fix);
+    for (const auto &[text, command] : settingsPages())
+        actions->addWidget(button(text, [command] { QProcess::startDetached(command.first(), command.mid(1)); }, {.icon = "external"}));
     actions->addStretch();
     tools->addLayout(actions);
-    fixNote->hide();
-    tools->addWidget(fixNote);
 
     auto *test = card(page, "Pressure test", "This pad tests Linux input. In Paint use File → Preferences → Tablet → Wintab.", "pen");
     auto *value = label("", "h");
@@ -163,17 +181,9 @@ Tablet::Tablet() : pen(new Combo), screen(new Combo), warning(label("", "notice"
     page->setStretch(1, 1);
 }
 
-void Tablet::refreshFix()
+void Tablet::showSupport(const QString &text)
 {
-    const QString current = pendriver::runner();
-    const bool active = !current.isEmpty();
-    const bool upgrade = active && QFileInfo(current).path() != pendriver::destination() + "/bin";
-    const QString reason = active ? QString() : pendriver::unavailable();
-    fixNote->setText(reason.isEmpty() ? "" : "Pen fix unavailable. " + reason);
-    fixNote->setVisible(!reason.isEmpty());
-    fix->setVisible(reason.isEmpty());
-    fix->setEnabled(!active || upgrade);
-    setIconText(fix, upgrade ? "Update pen fix" : active ? "Pen fix active" : "Enable pen fix");
+    support->setText(text);
 }
 
 void Tablet::showMapping()
@@ -184,7 +194,10 @@ void Tablet::showMapping()
 
 void Tablet::refresh()
 {
-    refreshFix();
+    QStringList lines;
+    for (const TabletDevice &tablet : connectedTablets())
+        lines += describe(tablet);
+    devices->setText(lines.isEmpty() ? "No tablet found. Connect it and choose Refresh. Bluetooth tablets must be paired first." : lines.join('\n'));
     pen->clear();
     screen->clear();
     screen->addItem("Automatic", "");
@@ -198,9 +211,7 @@ void Tablet::refresh()
         screen->addItem(title, name);
     for (const kde::Pen &found : kde::pens())
         pen->addItem(found.name, QVariant::fromValue(found));
-    apply->setEnabled(pen->count());
-    if (!pen->count())
-        pen->addItem("No KDE pen detected");
+    mapping->setVisible(pen->count());
     showMapping();
 }
 

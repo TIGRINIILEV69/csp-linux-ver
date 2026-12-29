@@ -247,8 +247,7 @@ private slots:
 
         kwin.reset();
         findButton(page, "Refresh devices")->click();
-        QCOMPARE(pen->currentText(), "No KDE pen detected");
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!apply->isVisibleTo(&page));
     }
 
     void systemSettings()
@@ -256,13 +255,23 @@ private slots:
         Tablet plain;
         for (const auto *button : plain.findChildren<QPushButton *>())
             QVERIFY(!button->text().contains("Tablet settings"));
-        sandbox->fake("kcmshell6");
-        Tablet page;
-        for (const auto &[text, module] : {std::pair{"Display scaling", "kcm_kscreen"}, {"Tablet settings", "kcm_tablet"}}) {
-            sandbox->forgetCalls();
-            findButton(page, text)->click();
-            QTRY_COMPARE(sandbox->calls(), QStringList(QString("kcmshell6|") + module));
+        for (const char *program : {"kcmshell6", "gnome-control-center", "cinnamon-settings"})
+            sandbox->fake(program);
+        const auto forget = qScopeGuard([] { qunsetenv("XDG_CURRENT_DESKTOP"); });
+        for (const auto &[desktop, tablet, displays] :
+             {std::tuple{"KDE", "kcmshell6|kcm_tablet", "kcmshell6|kcm_kscreen"},
+              {"ubuntu:GNOME", "gnome-control-center|wacom", "gnome-control-center|display"},
+              {"X-Cinnamon", "cinnamon-settings|wacom", "cinnamon-settings|display"}}) {
+            qputenv("XDG_CURRENT_DESKTOP", desktop);
+            Tablet page;
+            for (const auto &[text, call] : {std::pair{"Tablet settings", tablet}, {"Display scaling", displays}}) {
+                sandbox->forgetCalls();
+                findButton(page, text)->click();
+                QTRY_COMPARE(sandbox->calls(), QStringList(call));
+            }
         }
+        qputenv("XDG_CURRENT_DESKTOP", "sway");
+        QVERIFY(settingsPages().isEmpty());
     }
 };
 

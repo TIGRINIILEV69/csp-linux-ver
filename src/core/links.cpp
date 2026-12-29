@@ -2,9 +2,52 @@
 
 #include "common.h"
 
+#include <QLocale>
 #include <QRegularExpression>
 
 namespace bridge {
+
+namespace {
+
+QString language()
+{
+    static const QString result = siteLanguage(QLocale::system().uiLanguages());
+    return result;
+}
+
+} // namespace
+
+QString siteLanguage(const QStringList &languages)
+{
+    for (const QString &name : languages) {
+        if (name.startsWith("zh"))
+            return "zh-tw"; // The only Chinese one.
+        for (const char *site : {"en-us", "ja-jp", "ko-kr", "de-de", "fr-fr", "es-es"})
+            if (name.section('-', 0, 0) == QLatin1String(site, 2))
+                return site;
+    }
+    return "en-us";
+}
+
+QString assetsPage(const QString &path)
+{
+    return "https://assets.clip-studio.com/" + language() + "/" + path;
+}
+
+QString profilePage()
+{
+    return "https://profile.clip-studio.com/" + language() + "/";
+}
+
+QString accountPage()
+{
+    return "https://accounts.clip-studio.com/account?ui_locales=" + language();
+}
+
+QString helpPage(int article)
+{
+    return QString("https://support.clip-studio.com/%1/faq/articles/%2").arg(language()).arg(article);
+}
 
 bool isTrusted(const QUrl &url)
 {

@@ -42,7 +42,7 @@ HCTX (WINAPI *openContext)(HWND, LPLOGCONTEXTA, BOOL);
 UINT (WINAPI *tabletInfo)(UINT, UINT, LPVOID);
 BOOL (WINAPI *getPacket)(HCTX, UINT, LPVOID);
 HWND canvas, palette, popup;
-bool dragMoves, popupOnPress;
+bool dragMoves, popupOnPress, ownFrame;
 
 const char *nameOf(HWND window)
 {
@@ -67,6 +67,33 @@ void addContext(HWND window)
     context.lcOutExtX = GetSystemMetrics(SM_CXSCREEN);
     context.lcOutExtY = GetSystemMetrics(SM_CYSCREEN);
     printf("context %s %s\n", nameOf(window), openContext(window, &context, TRUE) ? "ok" : "failed");
+}
+
+RECT workArea(HWND window)
+{
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+    return monitor.rcWork;
+}
+
+/// Paint draws its frame itself. Its maximized client area leaves one row for a taskbar that hides itself.
+void measureOwnFrame(HWND window, RECT &area)
+{
+    if (!IsZoomed(window))
+        return;
+    area = workArea(window);
+    --area.bottom;
+}
+
+/// Paint cuts the resize border off, which Windows puts outside the monitor.
+void shapeOwnFrame(HWND window, WPARAM state)
+{
+    RECT rect;
+    GetWindowRect(window, &rect);
+    const int border = GetSystemMetrics(SM_CXSIZEFRAME);
+    SetWindowRgn(window, state != SIZE_MAXIMIZED ? nullptr
+                         : CreateRectRgn(border, border, int(rect.right - rect.left) - border, int(rect.bottom - rect.top) - border), TRUE);
 }
 
 /// A busy application that polls for a shortcut only. Button events stay queued.
@@ -152,6 +179,15 @@ void run(const char *line)
         GetWindowRect(canvas, &rect);
         printf("geometry %d %d %d %d zoomed=%d\n", int(rect.left), int(rect.top), int(rect.right - rect.left),
                int(rect.bottom - rect.top), IsZoomed(canvas) != FALSE);
+    } else if (startsWith(line, "client")) {
+        RECT rect{};
+        GetClientRect(canvas, &rect);
+        MapWindowPoints(canvas, nullptr, reinterpret_cast<POINT *>(&rect), 2);
+        printf("client %d %d %d %d\n", int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top));
+    } else if (startsWith(line, "maximize")) {
+        ShowWindow(canvas, SW_MAXIMIZE);
+    } else if (startsWith(line, "restore")) {
+        ShowWindow(canvas, SW_RESTORE);
     } else if (startsWith(line, "drag moves")) {
         dragMoves = true;
     } else if (startsWith(line, "popup on press")) {
@@ -207,14 +243,16 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
         }
     }
     switch (message) {
+    case WM_NCCALCSIZE:
+        if (!ownFrame || !wParam)
+            break;
+        measureOwnFrame(window, reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam)->rgrc[0]);
+        return 0;
     case WM_SIZE:
-        if (getenv("RIG_FULLSCREEN")) {
-            RECT rect;
-            GetWindowRect(window, &rect);
-            const bool panel = strcmp(getenv("RIG_FULLSCREEN"), "monitor") != 0;
-            if (rect.left == 96 && rect.top == (panel ? 52 : 54) && rect.right == 1824 && rect.bottom == (panel ? 997 : 1026))
-                SetWindowTextA(window, "restored");
-        }
+        if (ownFrame)
+            shapeOwnFrame(window, wParam);
+        if (getenv("RIG_FULLSCREEN") && wParam == SIZE_MAXIMIZED)
+            SetWindowTextA(window, "filled");
         break;
     case WM_MOUSEMOVE:
         ClientToScreen(window, &p);
@@ -297,6 +335,7 @@ int main()
     WNDCLASSA type = {};
     type.lpfnWndProc = windowProcedure;
     const char *full = getenv("RIG_FULLSCREEN");
+    ownFrame = getenv("RIG_OWN_FRAME") != nullptr;
     const bool panel = full && strcmp(full, "monitor") != 0;
     const bool desktop = getenv("CSP_BRIDGE_SAVE") != nullptr;
     type.lpszClassName = full || desktop ? "742DEA58-ED6B-4402-BC11-20DFC6D08040" : "RigWindow";

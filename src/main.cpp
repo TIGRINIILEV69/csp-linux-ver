@@ -8,6 +8,8 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 
+#include <unistd.h>
+
 #include <cstdio>
 #include <cstring>
 
@@ -28,8 +30,9 @@ Usage: csp-bridge [options] [action] [argument]
   repair                restore its compatibility settings
   backup                copy the settings and materials
   register              install the launcher and its menu entries
+  unregister            remove the launcher, its menu entries and its Wine, but no data of Paint
   shortcuts             add separate menu entries for the 2.0 apps
-  pen-fix               build the private Wine 11.23 pen driver
+  pen-fix               build the Wine that pens need, which also happens on its own
   diagnostics [on|off]  record local pen and response statistics
   status                show the current setup
 
@@ -41,7 +44,7 @@ Options:
 )";
 
 const QStringList Actions{"home", "paint", "studio", "assets", "asset", "install", "repair", "backup",
-                          "register", "shortcuts", "status", "pen-fix", "diagnostics", "_watch"};
+                          "register", "unregister", "shortcuts", "status", "pen-fix", "diagnostics", "_watch"};
 
 struct Arguments {
     QString action, argument, version;
@@ -54,10 +57,15 @@ int usageError(const QString &text)
     return 2;
 }
 
+bool lineIsOpen = false;
+
+/// Progress stays on one line of a terminal.
 void print(const QString &text)
 {
-    std::printf("%s\n", qUtf8Printable(text));
+    const bool progress = isatty(STDOUT_FILENO) && text.contains("  ·  ");
+    std::printf("%s%s%s", lineIsOpen ? "\r\033[K" : "", qUtf8Printable(text), progress ? "" : "\n");
     std::fflush(stdout);
+    lineIsOpen = progress;
 }
 
 bool hasDisplay()
@@ -74,7 +82,8 @@ int execute(const Arguments &arguments, int &argc, char **argv)
     const Profile profile(arguments.version.isEmpty() ? selectedRelease() : arguments.version);
     if (action == "asset")
         materialId(argument);
-    if (action == "home" || action == "assets" || action == "asset") {
+    const bool pensMissing = action == "paint" && profile.ready() && pendriver::state() == pendriver::State::Missing;
+    if (action == "home" || action == "assets" || action == "asset" || (pensMissing && arguments.dialog && hasDisplay())) {
         if (!hasDisplay())
             throw Error("The window needs a graphical session. See csp-bridge --help for terminal commands.");
         return runInterface(profile, action, argument);
@@ -90,16 +99,19 @@ int execute(const Arguments &arguments, int &argc, char **argv)
         print("Local log " + diagnostics::logFile(profile));
     } else if (action == "register") {
         print(registerDesktop(arguments.replaceHandler));
+    } else if (action == "unregister") {
+        print(unregisterDesktop());
     } else if (action == "shortcuts") {
         print(addDirectShortcuts());
     } else if (action == "install") {
+        pendriver::buildFirst(print);
         profile.install(print, argument);
     } else if (action == "repair") {
         profile.repair(print);
     } else if (action == "backup") {
         backupLibrary(profile, print);
     } else if (action == "pen-fix") {
-        pendriver::build(print);
+        pendriver::build(print, argument == "complete");
     } else if (action == "status") {
         const auto text = [](const QString &value, const char *none) { return value.isEmpty() ? QString(none) : value; };
         print("Release " + profile.release + (profile.ready() ? " Installed yes" : " Installed no"));
@@ -113,6 +125,8 @@ int execute(const Arguments &arguments, int &argc, char **argv)
         print("Assets handler " + text(handler, "none"));
         print("Paint runner " + text(pendriver::runner(), "system Wine"));
     } else {
+        if (pensMissing)
+            pendriver::build(print);
         profile.start(action, argument);
     }
     return 0;
@@ -150,6 +164,8 @@ int main(int argc, char **argv)
     }
     if (arguments.action == "diagnostics" && !QStringList{"", "on", "off"}.contains(arguments.argument))
         return usageError("Use diagnostics on or diagnostics off.");
+    if (arguments.action == "pen-fix" && !QStringList{"", "complete"}.contains(arguments.argument))
+        return usageError("Use pen-fix or pen-fix complete.");
     if (parser.isSet("version")
         && std::none_of(std::begin(Releases), std::end(Releases), [&](const Release &r) { return arguments.version == QLatin1String(r.version); }))
         return usageError("Unknown release " + arguments.version + ".");
@@ -161,6 +177,8 @@ int main(int argc, char **argv)
     } catch (const std::exception &error) {
         problem = QString::fromUtf8(error.what());
     }
+    if (lineIsOpen)
+        std::puts("");
     std::fprintf(stderr, "CSP Bridge: %s\n", qUtf8Printable(problem));
     if (arguments.dialog && hasDisplay())
         showError(problem);

@@ -1,4 +1,7 @@
 // Files, commands, links, installation, launching, downloads and library backups.
+#include "tablets.h"
+#include "system.h"
+#include "pendriver.h"
 #include "library.h"
 #include "links.h"
 #include "support.h"
@@ -158,7 +161,8 @@ const QStringList HtmlCalls{
     R"(wine|C:\windows\system32\regsvr32.exe|/s|mshtml.dll)"};
 const QStringList CompatibilityCalls{
     R"(wine|reg|add|HKCU\Software\Wine\AppDefaults\CLIPStudioPaint.exe|/v|Version|/t|REG_SZ|/d|win81|/f)",
-    R"(wine|reg|add|HKCU\Software\Wine\AppDefaults\CLIPStudio.exe|/v|Version|/t|REG_SZ|/d|win81|/f)"};
+    R"(wine|reg|add|HKCU\Software\Wine\AppDefaults\CLIPStudio.exe|/v|Version|/t|REG_SZ|/d|win81|/f)",
+    "wineserver|-w"}; // Until the registry is on the disk.
 
 } // namespace
 
@@ -260,6 +264,23 @@ private slots:
                  QFileInfo(sandbox->home()).canonicalFilePath() + "\nred");
     }
 
+    void commandReportsItsProgress()
+    {
+        QList<qint64> seen;
+        const QString code = "PATH='" + SystemPath + "'; echo one; echo two >&2; sleep 1.5; echo three; printf four";
+        command({"/bin/sh", "-c", code}, {.folder = sandbox->home(), .seconds = 20, .progress = [&](qint64 lines) { seen += lines; }});
+        QVERIFY(seen.size() >= 2);
+        QCOMPARE(seen.first(), 1);
+        QCOMPARE(seen.last(), 2);
+    }
+
+    void compilerErrorsAreTheReason()
+    {
+        const QString code = "echo 'a.c:1: warning: x' >&2; echo 'a.c:5:2: error: no luck' >&2; echo 'a.c:9:2: error: later' >&2; "
+                             "echo 'make: *** [a.o] Error 1' >&2; exit 2";
+        QCOMPARE(problem([&] { command({"/bin/sh", "-c", code}); }), "sh exited with code 2. a.c:5:2: error: no luck");
+    }
+
     void commandNeedsItsProgram()
     {
         COMPARE_PART(problem([] { command({"missing-tool"}); }), "Cannot run missing-tool. ");
@@ -271,7 +292,7 @@ private slots:
     void commandNeedsATemporaryFolder()
     {
         const QByteArray previous = qgetenv("TMPDIR");
-        qputenv("TMPDIR", sandbox->path("missing").toLocal8Bit());
+        qputenv("TMPDIR", "/proc"); // Not even root can create a file there.
         const QString text = problem([] { command({"/bin/sh", "-c", "exit 0"}); });
         previous.isEmpty() ? qunsetenv("TMPDIR") : qputenv("TMPDIR", previous);
         COMPARE_PART(text, "Cannot create a temporary file.");
@@ -447,12 +468,187 @@ private slots:
         QCOMPARE(sandbox->calls(), QStringList());
     }
 
+    void siteLanguages_data()
+    {
+        QTest::addColumn<QStringList>("languages");
+        QTest::addColumn<QString>("site");
+        QTest::newRow("English") << QStringList({"en-GB", "en"}) << "en-us";
+        QTest::newRow("German") << QStringList({"de-DE", "de", "en"}) << "de-de";
+        QTest::newRow("Austrian") << QStringList({"de-Latn-AT", "de"}) << "de-de";
+        QTest::newRow("Japanese") << QStringList("ja") << "ja-jp";
+        QTest::newRow("Korean") << QStringList("ko-KR") << "ko-kr";
+        QTest::newRow("Mexican") << QStringList("es-MX") << "es-es";
+        QTest::newRow("Chinese") << QStringList("zh-CN") << "zh-tw";
+        QTest::newRow("second choice") << QStringList({"it-IT", "fr-FR"}) << "fr-fr";
+        QTest::newRow("no page") << QStringList({"pl-PL", "pl"}) << "en-us";
+        QTest::newRow("similar name") << QStringList("den-CA") << "en-us"; // Slavey
+        QTest::newRow("none") << QStringList() << "en-us";
+    }
+    void siteLanguages()
+    {
+        QFETCH(QStringList, languages);
+        QTEST(siteLanguage(languages), "site");
+    }
+
+    void officialPages()
+    {
+        QCOMPARE(assetsPage(), "https://assets.clip-studio.com/en-us/");
+        QCOMPARE(assetsPage("download-list"), "https://assets.clip-studio.com/en-us/download-list");
+        QCOMPARE(helpPage(DeviceHelp), "https://support.clip-studio.com/en-us/faq/articles/20190102");
+        for (const QString &page : {assetsPage(), profilePage(), accountPage(), helpPage(SignInHelp)})
+            QVERIFY2(isTrusted(QUrl(page)), qPrintable(page));
+    }
+
+    void distributions_data()
+    {
+        QTest::addColumn<QByteArray>("release");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("command");
+        QTest::newRow("Arch") << QByteArray("NAME=\"Arch Linux\"\nPRETTY_NAME=\"Arch Linux\"\nID=arch\n") << "Arch Linux" << "sudo pacman -S --needed xdg-utils";
+        QTest::newRow("CachyOS") << QByteArray("PRETTY_NAME=\"CachyOS\"\nID=cachyos\nID_LIKE=arch\n") << "CachyOS" << "sudo pacman -S --needed xdg-utils";
+        QTest::newRow("Mint") << QByteArray("NAME=\"Linux Mint\"\nID=linuxmint\nID_LIKE=\"ubuntu debian\"\n") << "Linux Mint" << "sudo apt install xdg-utils";
+        QTest::newRow("Debian") << QByteArray("PRETTY_NAME='Debian GNU/Linux 13 (trixie)'\nID=debian") << "Debian GNU/Linux 13 (trixie)"
+                                << "sudo apt install xdg-utils";
+        QTest::newRow("Nobara") << QByteArray("PRETTY_NAME=Nobara\nID=nobara\nID_LIKE=\"rhel centos fedora\"\n") << "Nobara" << "sudo dnf install xdg-utils";
+        QTest::newRow("Kinoite") << QByteArray("PRETTY_NAME=Kinoite\nID=fedora\nOSTREE_VERSION='43.1'\n") << "Kinoite" << "rpm-ostree install xdg-utils";
+        QTest::newRow("Tumbleweed") << QByteArray("PRETTY_NAME=\"openSUSE Tumbleweed\"\nID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n")
+                                    << "openSUSE Tumbleweed" << "sudo zypper install xdg-utils";
+        QTest::newRow("other") << QByteArray("PRETTY_NAME=NixOS\nID=nixos\n") << "NixOS" << "";
+        QTest::newRow("no file") << QByteArray() << "this system" << "";
+    }
+    void distributions()
+    {
+        QFETCH(QByteArray, release);
+        QFETCH(QString, command);
+        if (!release.isEmpty())
+            sandbox->write("os-release", release);
+        const System system = currentSystem();
+        QTEST(system.name, "name");
+        QCOMPARE(installCommand(Packages::DesktopTools), command);
+        QCOMPARE(installHint(Packages::DesktopTools), command.isEmpty() ? QString("Install xdg-utils using your distribution’s package manager.")
+                                                                        : "Run this in a terminal and try again:\n" + command);
+        for (const Packages packages : {Packages::Wine, Packages::Pens}) {
+            QCOMPARE(installCommand(packages).isEmpty(), command.isEmpty());
+            QVERIFY(!installHint(packages).isEmpty());
+            QVERIFY(command.isEmpty() || installCommand(packages).size() > installCommand(packages).indexOf(packages == Packages::Wine ? "wine" : "flex") + 3);
+        }
+        if (system.family == System::Debian) // The installers are 32-bit programs.
+            COMPARE_PART(installCommand(Packages::Wine), "wine32:i386");
+    }
+
+    /// ./install works before the program is built, so it reads the names itself.
+    void installScriptKnowsThePackages()
+    {
+        const QString script = QFileInfo(QFINDTESTDATA("core_test.cpp")).path() + "/../../install";
+        QProcessEnvironment environment = programEnvironment();
+        environment.insert("PATH", SystemPath);
+        for (const char *id : {"arch", "debian", "fedora", "opensuse"}) {
+            sandbox->write("os-release", QByteArray("ID=") + id + '\n');
+            const QStringList printed = command({"/bin/sh", script, "--packages"}, {.environment = environment, .folder = {}}).split(' ');
+            for (const Packages packages : {Packages::Pens, Packages::DesktopTools})
+                for (const QString &name : installCommand(packages).split(' '))
+                    QVERIFY2(printed.contains(name), qPrintable(name));
+            QVERIFY(printed.contains("cmake"));
+            QCOMPARE(QSet<QString>(printed.begin(), printed.end()).size(), printed.size()); // No name twice
+        }
+        sandbox->write("os-release", "ID=nixos\n");
+        COMPARE_PART(command({"/bin/sh", script, "--packages"}, {.environment = environment, .folder = {}}), "This distribution is unknown.");
+    }
+
+    void cancelledCommand()
+    {
+        QString error;
+        QElapsedTimer timer;
+        timer.start();
+        const std::unique_ptr<QThread> thread(QThread::create([&] {
+            const QString code = "echo $$ > pid; PATH='" + SystemPath + "' exec sleep 20";
+            error = problem([&] { command({"/bin/sh", "-c", code}, {.folder = sandbox->home()}); });
+        }));
+        thread->start();
+        QTRY_VERIFY(QFileInfo(sandbox->path("pid")).size() > 0);
+        thread->requestInterruption();
+        QVERIFY(thread->wait(10000));
+        QCOMPARE(error, "Cancelled.");
+        QVERIFY(!QFileInfo::exists("/proc/" + readFile(sandbox->path("pid")).trimmed()));
+    }
+
+    void tablets_data()
+    {
+        QTest::addColumn<QStringList>("device"); // id, name, firmware, keys, axes, properties
+        QTest::addColumn<QString>("description");
+        const QString pen = "1c01 0 0 0 0 0", eraser = "1c03 0 0 0 0 0", all = "1000d000003", plain = "1000003", nothing = "3";
+        QTest::newRow("Wacom") << QStringList({"056a:0357", "Wacom Intuos Pro M Pen", "", eraser, all, "0"})
+                               << "Wacom Intuos Pro M  ·  pressure, tilt, eraser";
+        QTest::newRow("name by firmware") << QStringList({"256c:006d", "HUION Huion Tablet Pen", "HUION_M19s_200610", pen, all, "2"})
+                                          << "Huion KAMVAS 16 GS1562  ·  pen display, pressure, tilt";
+        QTest::newRow("brand of a shared number") << QStringList({"256c:006d", "GAOMON Gaomon Tablet Pen", "OEM02_T18e", pen, plain, "1"})
+                                                  << "Gaomon M10K 2018  ·  pressure";
+        QTest::newRow("unknown model") << QStringList({"256c:0099", "Tablet Pen", "", pen, plain, "0"}) << "Huion Tablet  ·  pressure";
+        QTest::newRow("name by device") << QStringList({"28bd:0928", "UGTABLET 6 inch PenTablet", "", pen, plain, "0"})
+                                        << "XP-Pen Deco mini7  ·  pressure";
+        QTest::newRow("same number, other device") << QStringList({"28bd:0928", "XPPen Star Stylus", "", pen, all, "0"})
+                                                   << "XPPen Star  ·  pressure, tilt";
+        QTest::newRow("no pressure") << QStringList({"1234:5678", "Digitizer", "", pen, nothing, "0"}) << "Digitizer  ·  no pressure";
+        QTest::newRow("touch screen") << QStringList({"1234:5678", "Touch", "", "400 0 0 0 0 0", plain, "2"}) << "";
+        QTest::newRow("mouse") << QStringList({"256c:006d", "HUION Mouse", "", "1f0000 0 0 0 0", nothing, "0"}) << "";
+        QTest::newRow("empty") << QStringList({"", "", "", "", "", ""}) << "";
+    }
+    void tablets()
+    {
+        QFETCH(QStringList, device);
+        const auto database = [&](const QString &file, const QByteArray &name, const QByteArray &match) {
+            sandbox->write("libwacom/" + file, "# comment\n[Device]\nName=" + name + "\nDeviceMatch=" + match + "\n[Features]\nStylus=true\n");
+        };
+        database("wacom-intuos-pro-2-m.tablet", "Wacom Intuos Pro M", "usb|056a|0357;bluetooth|056a|0360");
+        database("huion-kamvas-16-gs1562.tablet", "KAMVAS 16 GS1562", "usb|256c|006d||HUION_M19s");
+        database("gaomon-m10k-2018.tablet", "M10K 2018", "usb|256c|006e||OEM02_T18e;usb|256c|006d||OEM02_T18e;");
+        database("xp-pen-deco-mini7.tablet", "Deco mini7", "usb|28bd|0928|UGTABLET 6 inch PenTablet");
+        const QStringList files{"id/vendor", "name", "uniq", "capabilities/key", "capabilities/abs", "properties"};
+        for (const char *node : {"event3", "event4"}) { // One tablet often has two nodes.
+            const QString folder = QString("sys/class/input/") + node + "/device/";
+            for (qsizetype i = 1; i < files.size(); ++i)
+                sandbox->write(folder + files[i], device[i].toUtf8() + '\n');
+            sandbox->write(folder + "id/vendor", device[0].section(':', 0, 0).toUtf8() + '\n');
+            sandbox->write(folder + "id/product", device[0].section(':', 1).toUtf8() + '\n');
+        }
+        QStringList found;
+        for (const TabletDevice &tablet : connectedTablets())
+            found += describe(tablet);
+        QCOMPARE(found.join('\n'), QTest::currentDataTag() == QByteArray("empty") ? "" : found.value(0));
+        QTEST(found.value(0), "description");
+    }
+
+    /// The tablet is there, but no driver reports a pen.
+    void tabletWithoutAPen()
+    {
+        const auto connect = [&](const QString &port, const QByteArray &vendor, const QByteArray &product, const QByteArray &name) {
+            sandbox->write("sys/bus/usb/devices/" + port + "/idVendor", vendor + '\n');
+            sandbox->write("sys/bus/usb/devices/" + port + "/idProduct", product + '\n');
+            sandbox->write("sys/bus/usb/devices/" + port + "/product", name + '\n');
+        };
+        connect("1-1", "046d", "c077", "Mouse");
+        connect("1-2", "0458", "0186", "Genius Mouse"); // This company makes mice as well.
+        QVERIFY(connectedTablets().isEmpty());
+        connect("1-3", "28bd", "0999", "Artist 99");
+        const QList<TabletDevice> found = connectedTablets();
+        QCOMPARE(found.size(), 1);
+        QVERIFY(!found[0].pen);
+        COMPARE_PART(describe(found[0]), "XP-Pen Artist 99  ·  Linux has no pen for it.");
+        // With a driver the same tablet is listed once.
+        sandbox->write("sys/class/input/event7/device/id/vendor", "28bd\n");
+        sandbox->write("sys/class/input/event7/device/id/product", "0999\n");
+        sandbox->write("sys/class/input/event7/device/name", "Artist 99 Pen\n");
+        sandbox->write("sys/class/input/event7/device/capabilities/key", "1c03 0 0 0 0 0\n");
+        QCOMPARE(connectedTablets().size(), 1);
+        QVERIFY(connectedTablets()[0].pen);
+    }
+
     void trustedOrigins_data()
     {
         QTest::addColumn<QUrl>("url");
         QTest::addColumn<bool>("trusted");
         QTest::newRow("assets") << QUrl("https://assets.clip-studio.com/en-us/") << true;
-        QTest::newRow("start page") << QUrl(AssetsPage) << true;
+        QTest::newRow("start page") << QUrl(assetsPage()) << true;
         QTest::newRow("domain") << QUrl("https://clip-studio.com") << true;
         QTest::newRow("capitals") << QUrl("https://Accounts.CLIP-STUDIO.com/login") << true;
         QTest::newRow("usual port") << QUrl("https://assets.clip-studio.com:443/") << true;
@@ -617,7 +813,7 @@ private slots:
         sandbox->installApps(*profile);
         sandbox->fakeWine();
         QFile::remove(sandbox->path("usr/bin/" + tool));
-        const QString expected = "Missing " + tool + ". Install Wine using your distribution’s package manager.";
+        const QString expected = "Missing " + tool + ". Install Wine with support for 32-bit programs using your distribution’s package manager.";
         QCOMPARE(problem([&] { profile->start("paint"); }), expected);
         QCOMPARE(problem([&] { profile->repair(Silent); }), expected);
         QCOMPARE(problem([&] { profile->install(Silent); }), expected);
@@ -644,7 +840,7 @@ private slots:
         const auto stop = qScopeGuard([pid] { kill(pid, SIGKILL); });
         QCOMPARE(processFile(pid, "comm"), "wine\n");
         QVERIFY(getsid(pid) != getsid(0)); // Closing the terminal does not close Paint.
-        QVERIFY(profile->running());
+        QTRY_VERIFY(profile->running()); // Linux shows the name before the arguments.
         QVERIFY(!Profile("3.0").running());
         const QString closeFirst = "Close Paint and Clip Studio before changing this installation.";
         QCOMPARE(problem([&] { static_cast<void>(profile->maintenance()); }), closeFirst);
@@ -693,6 +889,31 @@ private slots:
         child->process.waitForFinished();
         QVERIFY(elsewhere->ready);
         QVERIFY(!profile->running());
+    }
+
+    /// Wine refuses to work with the server of another version, and nobody would see its message.
+    void serverOfAnotherWine()
+    {
+        sandbox->installApps(*profile);
+        sandbox->fakeWine();
+        const auto system = startAs(*sandbox, "wineserver", profile->prefix);
+        QVERIFY(system->ready);
+        QCOMPARE(problem([&] { profile->start("studio"); }), "no error");
+        const QString own = "data/csp-bridge/runners/wine-11.23-r" + QString::number(pendriver::Revision);
+        sandbox->write(own + "/lib/wine/x86_64-unix/winex11.so");
+        for (const char *name : {"wine", "winepath"})
+            sandbox->write(own + "/bin/" + name, Sandbox::script(""), 0755);
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), sandbox->path(own + "/bin/wineserver")));
+        const QString changed = "Bridge has updated its Wine. Close Paint and Clip Studio, wait a few seconds and start them again.";
+        QCOMPARE(problem([&] { profile->start("studio"); }), changed);
+        QCOMPARE(problem([&] { profile->start("paint"); }), changed);
+        system->process.kill();
+        system->process.waitForFinished();
+        const Child server("application", {}, sandbox->path(own + "/bin/wineserver"), {{"WINEPREFIX", profile->prefix}});
+        QVERIFY(server.ready);
+        QCOMPARE(problem([&] { profile->start("studio"); }), "no error");
+        qputenv("CSP_BRIDGE_SYSTEM_WINE", "1");
+        QCOMPARE(problem([&] { profile->start("studio"); }), changed);
     }
 
     void lockOfAnotherProcess_data()
