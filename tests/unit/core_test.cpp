@@ -304,7 +304,7 @@ private slots:
         timer.start();
         const QString code = "echo $$ > pid; PATH='" + SystemPath + "' exec sleep 20";
         QCOMPARE(problem([&] { command({"/bin/sh", "-c", code}, {.folder = sandbox->home(), .seconds = 1}); }),
-                 "sh timed out. Check for an open dialog.");
+                 "sh timed out. Check for an open dialogue.");
         QVERIFY(timer.elapsed() < 10000);
         QVERIFY(!QFileInfo::exists("/proc/" + readFile(sandbox->path("pid")).trimmed()));
     }
@@ -1350,7 +1350,7 @@ private slots:
 
     void severalWineUsers()
     {
-        QCOMPARE(problem([&] { userData(*profile); }), "Open Paint once and close it to initialize your material library.");
+        QCOMPARE(problem([&] { userData(*profile); }), "Open Paint once and close it to initialise your material library.");
         sandbox->write(library("CELSYS/test.sut", "noah"));
         QCOMPARE(userData(*profile), profile->drive + "/users/noah/AppData/Roaming/CELSYSUserData");
         // A link to somewhere else is not a library of this prefix.

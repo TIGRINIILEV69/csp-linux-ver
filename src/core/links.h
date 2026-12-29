@@ -14,7 +14,7 @@ QString siteLanguage(const QStringList &languages);
 QString assetsPage(const QString &path = {});
 /// Name, icon and portfolio that other users see.
 QString profilePage();
-/// Email, password, plans and licenses.
+/// Email, password, plans and licences.
 QString accountPage();
 /// An article of the official help.
 QString helpPage(int article);

@@ -77,7 +77,7 @@ RECT workArea(HWND window)
     return monitor.rcWork;
 }
 
-/// Paint draws its frame itself. Its maximized client area leaves one row for a taskbar that hides itself.
+/// Paint draws its frame itself. Its maximised client area leaves one row for a taskbar that hides itself.
 void measureOwnFrame(HWND window, RECT &area)
 {
     if (!IsZoomed(window))
@@ -286,8 +286,8 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
     return DefWindowProcA(window, message, wParam, lParam);
 }
 
-/// Paint 2.0.6 uses transparent owners even for real dialogs. Its menus
-/// and dialogs have the same class but different frame styles.
+/// Paint 2.0.6 uses transparent owners even for real dialogues. Its menus
+/// and dialogues have the same class but different frame styles.
 void paintPopups(WNDCLASSA type)
 {
     type.lpszClassName = "742DEA58-ED6B-4402-BC11-20DFC6D08040-2D2FC079-EABA-46f4-9B20-A910FB25B322";

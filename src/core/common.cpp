@@ -126,7 +126,7 @@ QString command(const QStringList &arguments, const CommandOptions &options)
         if (clock.elapsed() >= options.seconds * 1000LL) {
             process.kill();
             process.waitForFinished();
-            throw Error(name + " timed out. Check for an open dialog.");
+            throw Error(name + " timed out. Check for an open dialogue.");
         }
         if (QThread::currentThread()->isInterruptionRequested()) {
             process.terminate(); // make ends its compilers.

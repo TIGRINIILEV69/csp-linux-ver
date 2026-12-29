@@ -562,7 +562,7 @@ private slots:
         QVERIFY(QDir(userData(*profile)).removeRecursively());
         QVERIFY(click(window, "Back up now"));
         QTRY_VERIFY(isIdle(window));
-        QCOMPARE(notice(window), "Open Paint once and close it to initialize your material library.");
+        QCOMPARE(notice(window), "Open Paint once and close it to initialise your material library.");
         QVERIFY(std::ranges::all_of(window.findChildren<QProgressBar *>(), [](const QProgressBar *bar) { return bar->isHidden(); }));
         QVERIFY(window.close());
     }
@@ -915,7 +915,7 @@ private slots:
         web->events.loaded(true);
         COMPARE_PART(storeNotes(*store), "Sign in to Assets and Clip Studio with the same account.");
 
-        // Only catalog pages without an account are worth opening elsewhere.
+        // Only catalogue pages without an account are worth opening elsewhere.
         const QString detail = "https://assets.clip-studio.com/en-us/detail?id=1702962";
         for (const QString &address :
              {detail + "&code=secret#secret", QString("https://accounts.clip-studio.com/login?token=1"), QString("https://assets.clip-studio.com/en-us/login"),

@@ -10,15 +10,15 @@ static BOOL bridge_paint_class( HWND hwnd, const WCHAR *expected )
 }
 
 /* Paint 2.0.6 puts a chain of transparent 1x1 owners between the frame and
- * its dialogs. Keep their HWNDs, but don't turn them into desktop windows.
- * The real dialogs get a WM_TRANSIENT_FOR pointing at the frame instead. */
+ * its dialogues. Keep their HWNDs, but don't turn them into desktop windows.
+ * The real dialogues get a WM_TRANSIENT_FOR pointing at the frame instead. */
 static BOOL bridge_paint_proxy( HWND hwnd )
 {
     return (NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED) &&
            bridge_paint_class( hwnd, u"742DEA58-ED6B-4402-BC11-20DFC6D08040-2D2FC079-EABA-46f4-9B20-A910FB25B322" );
 }
 
-/* Menus take focus and share a class with dialogs. Only the borderless
+/* Menus take focus and share a class with dialogues. Only the borderless
  * owned popups should be skipped in Alt+Tab. */
 static BOOL bridge_paint_menu( HWND hwnd, DWORD style, DWORD ex_style )
 {
@@ -59,7 +59,7 @@ static BOOL bridge_move_frame( struct x11drv_win_data *data, UINT mask, const XW
 }
 
 /* The part of a frame that Paint draws itself, kept outside the monitor while
- * the window is maximized or full screen. The other half is win32u's
+ * the window is maximised or full screen. The other half is win32u's
  * bridge_hidden_border. */
 static BOOL bridge_own_frame( const struct x11drv_win_data *data, DWORD style, int *border )
 {

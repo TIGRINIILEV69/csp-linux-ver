@@ -374,7 +374,7 @@ void patch(const QString &source)
         {"window_rect_from_visible( &data->rects, *rect )", "bridge_window_rect( data, *rect, style & WS_MAXIMIZE )"},
         // Window surfaces carry their own shape, which win32u has already moved.
         {shaped, "        if (data->shaped && !client_side_graphics)" + shaped.mid(shaped.indexOf('\n'))},
-        // Don't end the full screen that the window manager gave to a maximized window.
+        // Don't end the full screen that the window manager gave to a maximised window.
         {maximize, "            new_state |= (1 << NET_WM_STATE_MAXIMIZED) |\n"
                    "                         (data->current_state.net_wm_state & (1 << NET_WM_STATE_FULLSCREEN));\n" + orElse},
     });

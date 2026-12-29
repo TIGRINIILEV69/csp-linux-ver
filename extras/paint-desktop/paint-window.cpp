@@ -47,7 +47,7 @@ static bool shrunk(const RECT &rect, const RECT &work)
 int main(int argc, char **argv)
 {
     SetProcessDPIAware();
-    // Maximize a frame that is as large as the screen. Then Paint's own border
+    // Maximise a frame that is as large as the screen. Then Paint's own border
     // stays outside, the panel stays usable, and Restore Down has a use.
     const bool fill = argc > 1 && !lstrcmpA(argv[1], "--windowed");
     const bool cursorOnly = argc > 1 && !lstrcmpA(argv[1], "--cursor-only");
@@ -55,7 +55,7 @@ int main(int argc, char **argv)
     RECT previous{};
     int stable = 0;
     int changes = 0;
-    // Paint loads in an 800x600 frame, maximizes it, and only then returns to
+    // Paint loads in an 800x600 frame, maximises it, and only then returns to
     // the size from last time. That can take a few seconds.
     const int settled = fill ? 24 : 4;
     while (GetTickCount() - start < 60000) {
@@ -69,7 +69,7 @@ int main(int argc, char **argv)
             std::printf("%p\n", xid);
             return 0;
         }
-        // Wait for the UI thread and avoid interrupting dialogs or strokes.
+        // Wait for the UI thread and avoid interrupting dialogues or strokes.
         if (!IsWindowEnabled(window) || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)
             || !SendMessageTimeoutA(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 150, nullptr)) {
             stable = 0;

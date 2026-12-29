@@ -160,7 +160,7 @@ private slots:
         if (live && !isLiveTest)
             QSKIP("For the pretended site.");
         if (!live && isLiveTest)
-            QSKIP("Set BRIDGE_WEB_TEST=1 to load a public catalog page.");
+            QSKIP("Set BRIDGE_WEB_TEST=1 to load a public catalogue page.");
         links.clear();
         problems.clear();
         opened.clear();

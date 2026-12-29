@@ -14,7 +14,7 @@ struct WebEvents {
     std::function<void(const QString &)> link;    // a material link opened on the Assets site
     std::function<void(const QString &)> problem; // something to tell the user
     std::function<void(const QUrl &)> address;
-    std::function<void(int)> progress; // percent, or -1 at the end
+    std::function<void(int)> progress; // per cent, or -1 at the end
     std::function<void(bool)> loaded;
 };
 

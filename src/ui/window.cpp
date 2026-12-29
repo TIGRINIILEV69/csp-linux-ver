@@ -246,12 +246,12 @@ QWidget *Window::accountPage()
                                 button("My profile", [this] { openPage(profilePage()); }),
                                 button("My downloads", [this] { openPage(assetsPage("download-list")); }), Stretch()}));
     auto *companion = card(content, "Sign in to Clip Studio", "The Clip Studio app has its own sign-in. It receives materials, syncs works and "
-                           "settings with the Clip Studio cloud and activates licenses. Use the same account as in the browser. "
+                           "settings with the Clip Studio cloud and activates licences. Use the same account as in the browser. "
                            "Before version 4.0 it needs the account’s email and password.", "external");
     signInButton = button("Open Clip Studio", [this] { openApp("studio"); }, {.icon = "external"});
     signInButton->setAccessibleName("Sign in to Clip Studio");
     companion->addLayout(row({signInButton, button("Sign-in help", [this] { openPage(helpPage(SignInHelp)); }), Stretch()}));
-    auto *license = card(content, "License and devices", "Use a release that your license covers. For CELSYS each release in Bridge is a Windows "
+    auto *license = card(content, "Licence and devices", "Use a release that your licence covers. For CELSYS each release in Bridge is a Windows "
                          "installation. If activation asks to switch devices, another installation can lose its activation.", "check");
     license->addLayout(row({button("About devices", [this] { openPage(helpPage(DeviceHelp)); }, {.icon = "external"}),
                             button("Service status", [this] { openPage("https://status.clipstudio.com/en/"); }), Stretch()}));

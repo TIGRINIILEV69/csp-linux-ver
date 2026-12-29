@@ -32,7 +32,7 @@ Display *display;
 Window root, foreign;
 Atom active, moveresize, moveWindow, protocols, takeFocus, wmState, skipSwitcher, netState, maxVert, maxHorz, fullScreen;
 int workHeight = 1080;
-Window special; // the window that is maximized or in full screen
+Window special; // the window that is maximised or in full screen
 bool isMaximized, isFullScreen;
 XRectangle floating;
 

@@ -26,11 +26,11 @@ Bridge distributes no compiled Wine.
 - **No pressure on Wayland.** Paint could receive clicks without pressure. For the pens of Xwayland, Bridge creates Wintab packets from XInput2 motion and button data while Paint is in the foreground. Other pens keep Wine's way.
 - **Lost clicks and releases.** KWin and Mutter may leave out the release of a pen that moves to another surface. Xwayland then keeps the button pressed: mouse clicks disappear, a hovering pen drags and a window move never ends. The driver notices the missing release, sends it and delivers the clicks that Xwayland holds back.
 - **Going back to the mouse.** A desktop has one cursor per device, but the X server has a single pointer and never says that the pen has left. The driver tells Paint when the pen comes and goes, a pen that rests on the tablet does not pull the pointer away, and clicks land where the mouse is.
-- **A gap around the window.** Paint draws its own frame. On Windows the resize border of a maximized window lies outside the monitor. Window managers for X11 fit the whole window to the screen instead, and Paint cuts its border off, so the desktop showed through at the edges. Wine now leaves the border out of the X window, for maximized windows and for the full screen of the window manager.
+- **A gap around the window.** Paint draws its own frame. On Windows the resize border of a maximised window lies outside the monitor. Window managers for X11 fit the whole window to the screen instead, and Paint cuts its border off, so the desktop showed through at the edges. Wine now leaves the border out of the X window, for maximised windows and for the full screen of the window manager.
 - **Moving and arranging.** The title bar works with the pen, snaps to the screen edges and can move partly off screen. Paint's helper windows stay out of the task switcher.
-- **Save As** gets a larger, resizable dialog with a folder path.
+- **Save As** gets a larger, resizable dialogue with a folder path.
 
-`CSP_BRIDGE_XI2=0 csp-bridge paint` turns the input changes off for one launch, `CSP_BRIDGE_WINDOWED=0` the window changes and `CSP_BRIDGE_SAVE=0` the dialog.
+`CSP_BRIDGE_XI2=0 csp-bridge paint` turns the input changes off for one launch, `CSP_BRIDGE_WINDOWED=0` the window changes and `CSP_BRIDGE_SAVE=0` the dialogue.
 
 ## Revisions
 
@@ -46,5 +46,5 @@ The folder name has the revision. Bridge replaces an older one by itself. The [c
 | 9 | Pen to mouse and back |
 | 10, 11 | Paint's title bar, a movable window at the start |
 | 12 | Dragging past the screen edges, clean task switcher |
-| 13 | Save As dialog, snapping to screen edges |
-| 14 | Paint fills the screen when maximized or in full screen. Complete private Wine for all distributions |
+| 13 | Save As dialogue, snapping to screen edges |
+| 14 | Paint fills the screen when maximised or in full screen. Complete private Wine for all distributions |

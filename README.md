@@ -7,7 +7,7 @@
 **Clip Studio Paint on Linux, with working pen pressure.**
 
 [![Build](https://github.com/TIGRINIILEV69/csp-linux-ver/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/TIGRINIILEV69/csp-linux-ver/actions/workflows/build.yml)
-[![License: AGPL v3+](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+[![Licence: AGPL v3+](https://img.shields.io/badge/licence-AGPL--3.0--or--later-blue)](LICENSE)
 ![Platform: Linux](https://img.shields.io/badge/platform-Linux-lightgrey)
 
 [Installation](#installation) · [Documentation](#documentation) · [Report a bug](https://github.com/TIGRINIILEV69/csp-linux-ver/issues) · [Changelog](CHANGELOG.md)
@@ -68,8 +68,8 @@ The last step can take from a few minutes to an hour. See the [installation guid
 
 Bug reports, tablet test results and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test.
 
-## License
+## Licence
 
-[AGPL-3.0-or-later](LICENSE) © 2026 the CSP Bridge authors. Parts adapted from Wine are listed in [CONTRIBUTING.md](CONTRIBUTING.md#licenses).
+[AGPL-3.0-or-later](LICENSE) © 2026 the CSP Bridge authors. Parts adapted from Wine are listed in [CONTRIBUTING.md](CONTRIBUTING.md#licences).
 
-CSP Bridge is an independent project, not made or supported by CELSYS. You need your own Clip Studio Paint license or the trial. CLIP STUDIO PAINT and CLIP STUDIO are trademarks of CELSYS, Inc. Other names belong to their owners.
+CSP Bridge is an independent project, not made or supported by CELSYS. You need your own Clip Studio Paint licence or the trial. CLIP STUDIO PAINT and CLIP STUDIO are trademarks of CELSYS, Inc. Other names belong to their owners.

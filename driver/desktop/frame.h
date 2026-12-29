@@ -1,6 +1,6 @@
 /* Included by Wine 11.23's win32u/window.c before get_visible_rect.
  *
- * Paint draws its own title bar and frame. When it is maximized, it expects
+ * Paint draws its own title bar and frame. When it is maximised, it expects
  * Windows to keep the resize border outside the monitor. X11 window managers
  * fit the X window to the screen instead. Paint also cuts the border off with
  * a window region, so the desktop showed through a gap at the edges. Leave the
@@ -17,7 +17,7 @@ static BOOL bridge_frame_style( UINT style )
     return (style & (WS_CHILD | WS_MINIMIZE | WS_CAPTION | WS_THICKFRAME)) == (WS_CAPTION | WS_THICKFRAME);
 }
 
-/* The monitor that a maximized Paint fills in the window manager's full screen.
+/* The monitor that a maximised Paint fills in the window manager's full screen.
  * Paint places its picture and menus in the work area, so there it has to be
  * the whole monitor. */
 RECT bridge_full_monitor;
@@ -36,7 +36,7 @@ static void bridge_full_screen( HWND hwnd, const RECT *window )
     else SetRectEmpty( &bridge_full_monitor );
 }
 
-/* Paint computes its maximized client area from the work area. It leaves the
+/* Paint computes its maximised client area from the work area. It leaves the
  * last row free, because Wine always reports a taskbar that hides itself. */
 static void bridge_fill_client( HWND hwnd, const RECT *window, RECT *client )
 {

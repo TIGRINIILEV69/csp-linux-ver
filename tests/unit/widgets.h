@@ -1,4 +1,4 @@
-// For tests with windows: no real desktop, access to widgets and answers to modal dialogs.
+// For tests with windows: no real desktop, access to widgets and answers to modal dialogues.
 #pragma once
 
 #include "support.h"
@@ -15,7 +15,7 @@
 namespace test {
 
 /// Call before QApplication exists. A theme of the desktop could change the widgets.
-/// Qt keeps its own settings, such as the last folder of a file dialog, in a home that outlives the single tests.
+/// Qt keeps its own settings, such as the last folder of a file dialogue, in a home that outlives the single tests.
 inline void hideDesktop(const Sandbox &session)
 {
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, session.path("config"));
@@ -77,7 +77,7 @@ inline Answer cancel()
     return [](QDialog *dialog) { dialog->reject(); };
 }
 
-/// Answers the next modal dialogs in order. Any further one is closed, so that no test can hang.
+/// Answers the next modal dialogues in order. Any further one is closed, so that no test can hang.
 class Answers : public QObject {
 public:
     explicit Answers(const QList<Answer> &answers) : answers(answers)
@@ -85,7 +85,7 @@ public:
         connect(&timer, &QTimer::timeout, this, [this] { look(); });
         timer.start(2);
     }
-    /// Title and text of each dialog so far.
+    /// Title and text of each dialogue so far.
     QStringList seen;
 
 private:

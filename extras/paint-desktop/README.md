@@ -4,7 +4,7 @@ Use this optional shortcut with CSP Bridge 0.3.0, Clip Studio Paint 2.0.6, pen s
 
 Start a new Paint session from the desktop shortcut. The wrapper passes the drawing path to Bridge, which chooses the Wine runner. If Paint is already running, the wrapper forwards the request without starting another helper.
 
-- Bridge runs `paint-window.cpp` with `--windowed` to maximize a frame that is as large as the screen. The shortcut uses `--cursor-only` to look up that window for the crosshair. This keeps the two helpers from resizing the same window.
+- Bridge runs `paint-window.cpp` with `--windowed` to maximise a frame that is as large as the screen. The shortcut uses `--cursor-only` to look up that window for the crosshair. This keeps the two helpers from resizing the same window.
 - `paint-cursor.cpp` shows a crosshair when Xwayland reports a mouse over the main Paint window and the cursor is fully transparent. It leaves visible cursors alone, removes its crosshair for pen input and exits with the window. It sends no clicks.
 
 The window class and pointer device names depend on the Paint version and Xwayland backend.
@@ -50,7 +50,7 @@ kreadconfig6 --file kcminputrc --group Tablet --key SyncWithMouse --default unse
 kwriteconfig6 --file kcminputrc --group Tablet --key SyncWithMouse --type bool --notify true
 ```
 
-Save your work, close Paint and reopen it from the desktop shortcut. Drag the title bar and test pen pressure. Lift the pen, move the mouse across the canvas, then select another tool in the toolbar. Repeat several times. The crosshair should give way to the normal pointer over the toolbar. The helpers do not change menu hover behavior or guarantee recovery of dropped clicks. That is the job of the pen driver.
+Save your work, close Paint and reopen it from the desktop shortcut. Drag the title bar and test pen pressure. Lift the pen, move the mouse across the canvas, then select another tool in the toolbar. Repeat several times. The crosshair should give way to the normal pointer over the toolbar. The helpers do not change menu hover behaviour or guarantee recovery of dropped clicks. That is the job of the pen driver.
 
 The canvas cursor may have been missing because Paint was never told that the pen had left. Revision 9 does that. Try Paint from the regular menu entry first. If the cursor stays visible there, you do not need `paint-cursor`.
 

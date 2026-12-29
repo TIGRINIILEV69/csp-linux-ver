@@ -14,7 +14,7 @@
 | System | A distribution with Qt 6.4 or later: Arch, CachyOS, Debian 13, Ubuntu 24.04, Linux Mint 22, Fedora, openSUSE Tumbleweed and their relatives |
 | Desktop | Any, on Wayland (with Xwayland) or X11. The pen was tested most on KDE Plasma and GNOME |
 | Tablet | One that Linux supports. If the pen moves the cursor and the pad in Bridge shows pressure, it works in Paint |
-| Clip Studio Paint | Your own license or the trial |
+| Clip Studio Paint | Your own licence or the trial |
 
 You do not need to install Wine. Bridge brings its own unless the one of your distribution fits.
 
@@ -47,8 +47,8 @@ The last step also builds [pen support](PEN_DRIVER.md). It takes from a few minu
 
 Open **CSP Bridge** in the application menu.
 
-1. **Home → Install Paint.** Select the release that your license covers. Version 2.0.6 is the one that was tested. The others are experimental. Several releases can be installed side by side.
-2. **Launch Paint.** To try it without a license, choose the trial. You sign in and activate in Paint or Clip Studio yourself.
+1. **Home → Install Paint.** Select the release that your licence covers. Version 2.0.6 is the one that was tested. The others are experimental. Several releases can be installed side by side.
+2. **Launch Paint.** To try it without a licence, choose the trial. You sign in and activate in Paint or Clip Studio yourself.
 3. In Paint, check that **File → Preferences → Tablet** is set to **Wintab**.
 
 The [user guide](GUIDE.md) continues from here. If something does not work, see [Troubleshooting](TROUBLESHOOTING.md).

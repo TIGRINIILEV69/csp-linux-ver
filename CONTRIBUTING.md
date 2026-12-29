@@ -37,10 +37,10 @@ GitHub builds every pull request on Arch, Debian, Ubuntu, Fedora and openSUSE.
 | `extras` | An optional desktop shortcut for KDE |
 | `tests` | Unit tests and the simulated pen display |
 
-## Licenses
+## Licences
 
 CSP Bridge is free software under the [GNU Affero General Public License](LICENSE), version 3 or any later version. It comes without any warranty.
 
-`driver/desktop/save.rc` is adapted from Wine and also available under the GNU Lesser General Public License, version 2.1 or later. Pen support is compiled on the user's computer from the source code of [Wine](https://www.winehq.org), which has the same license.
+`driver/desktop/save.rc` is adapted from Wine and also available under the GNU Lesser General Public License, version 2.1 or later. Pen support is compiled on the user's computer from the source code of [Wine](https://www.winehq.org), which has the same licence.
 
 Do not add software, accounts or materials of CELSYS to this repository.

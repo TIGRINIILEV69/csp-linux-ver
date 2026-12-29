@@ -1,4 +1,4 @@
-// Bridge's changes to Wine 11.23: pens (Wine bug 60550, lost releases), Paint's window and its save dialog.
+// Bridge's changes to Wine 11.23: pens (Wine bug 60550, lost releases), Paint's window and its save dialogue.
 // A Wine that fits only gets the changed files next to links to the rest. Everybody else gets a complete private Wine.
 #pragma once
 

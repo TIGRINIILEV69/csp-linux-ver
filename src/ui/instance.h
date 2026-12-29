@@ -7,7 +7,7 @@
 namespace bridge {
 
 /// Only launcher navigation goes over the socket. Material links can contain
-/// login tokens and keep their own confirmation dialog.
+/// login tokens and keep their own confirmation dialogue.
 class Instance : public QObject {
     Q_OBJECT
 public:

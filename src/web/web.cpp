@@ -1,4 +1,4 @@
-// Embedded official store. CELSYS handles catalog access, sign-in and installation.
+// Embedded official store. CELSYS handles catalogue access, sign-in and installation.
 #include "common.h"
 #include "links.h"
 #include "webview.h"
