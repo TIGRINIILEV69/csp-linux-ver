@@ -36,7 +36,7 @@ jobs:
             options: -y --setopt=install_weak_deps=False
           - name: openSUSE Tumbleweed
             image: opensuse/tumbleweed
-            prepare: zypper --non-interactive install git tar gzip
+            prepare: zypper --non-interactive install --force-resolution git tar gzip gawk
             tests: zypper --non-interactive install --no-recommends ninja libXi-devel dbus-1-daemon dbus-1-tools dejavu-fonts
           - name: Arch Linux
             image: archlinux:latest
