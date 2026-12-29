@@ -196,14 +196,19 @@ private slots:
     {
         QVERIFY(load(assetsPage()));
         run("document.cookie = 'login=test; SameSite=Lax; Secure'");
-        web.reset();
-        web = createWebView({.link = [](const QString &) {}, .problem = [](const QString &) {},
-                             .address = [](const QUrl &) {}, .progress = [](int) {},
-                             .loaded = [this](bool ok) { loaded += ok; }});
-        trustTheSite(view()->page());
-        QVERIFY(load(assetsPage()));
-        run("document.title = document.cookie");
-        QTRY_VERIFY(view()->title().contains("login=test"));
+        // Chromium saves cookies in the background after the view is gone, which takes a moment on a slow disk.
+        const auto remembered = [this] {
+            web.reset();
+            web = createWebView({.link = [](const QString &) {}, .problem = [](const QString &) {},
+                                 .address = [](const QUrl &) {}, .progress = [](int) {},
+                                 .loaded = [this](bool ok) { loaded += ok; }});
+            trustTheSite(view()->page());
+            QVariant cookies;
+            if (load(assetsPage()))
+                view()->page()->runJavaScript("document.cookie", [&](const QVariant &result) { cookies = result; });
+            return QTest::qWaitFor([&] { return cookies.isValid(); }, 20000) && cookies.toString().contains("login=test");
+        };
+        QVERIFY(QTest::qWaitFor(remembered, 20000));
     }
 
     void providerSignIn()
