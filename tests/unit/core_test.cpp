@@ -838,7 +838,7 @@ private slots:
         qputenv("BRIDGE_TEST_PART", "application");
         const pid_t pid = pid_t(profile->start("paint"));
         const auto stop = qScopeGuard([pid] { kill(pid, SIGKILL); });
-        QCOMPARE(processFile(pid, "comm"), "wine\n");
+        QTRY_COMPARE(processFile(pid, "comm"), "wine\n"); // Linux reports the start just before it changes the name.
         QVERIFY(getsid(pid) != getsid(0)); // Closing the terminal does not close Paint.
         QTRY_VERIFY(profile->running()); // Linux shows the name before the arguments.
         QVERIFY(!Profile("3.0").running());
