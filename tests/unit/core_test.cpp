@@ -292,7 +292,7 @@ private slots:
     void commandNeedsATemporaryFolder()
     {
         const QByteArray previous = qgetenv("TMPDIR");
-        qputenv("TMPDIR", sandbox->path("missing").toLocal8Bit());
+        qputenv("TMPDIR", "/proc"); // Not even root can create a file there.
         const QString text = problem([] { command({"/bin/sh", "-c", "exit 0"}); });
         previous.isEmpty() ? qunsetenv("TMPDIR") : qputenv("TMPDIR", previous);
         COMPARE_PART(text, "Cannot create a temporary file.");
@@ -840,7 +840,7 @@ private slots:
         const auto stop = qScopeGuard([pid] { kill(pid, SIGKILL); });
         QCOMPARE(processFile(pid, "comm"), "wine\n");
         QVERIFY(getsid(pid) != getsid(0)); // Closing the terminal does not close Paint.
-        QVERIFY(profile->running());
+        QTRY_VERIFY(profile->running()); // Linux shows the name before the arguments.
         QVERIFY(!Profile("3.0").running());
         const QString closeFirst = "Close Paint and Clip Studio before changing this installation.";
         QCOMPARE(problem([&] { static_cast<void>(profile->maintenance()); }), closeFirst);

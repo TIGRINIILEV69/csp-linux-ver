@@ -4,7 +4,7 @@ Three layers, from fast to complete. None needs an account, and only the last on
 
 | Layer | Needs | Time | Covers |
 | --- | --- | --- | --- |
-| Offline tests | CMake, Qt 6.4 with its test module (6.6 for all of them), a C and C++ compiler, XInput2 headers | 5 s | Launcher, interface and the driver's C code with a scripted X server |
+| Offline tests | CMake, Qt 6.4 with its test module (6.6 for all of them), a C and C++ compiler, XInput2 headers, `libubsan` on Fedora | 5 s | Launcher, interface and the driver's C code with a scripted X server |
 | Simulated pen display | The driver, wineg++, Xwayland, wayland-scanner and wayland-protocols | 1 min | The real driver in real Wine |
 | Checklist | Clip Studio Paint and a tablet | 10 min | Everything the simulation cannot know |
 

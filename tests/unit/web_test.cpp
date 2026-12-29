@@ -5,6 +5,7 @@
 #include "window.h"
 
 #include <QDesktopServices>
+#include <QFontDatabase>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QSslKey>
@@ -248,12 +249,15 @@ private slots:
         loaded.clear();
         web->back();
         QTRY_COMPARE(view()->url(), QUrl(Detail));
+        QTRY_COMPARE(loaded.size(), 1);
         web->forward();
         QTRY_COMPARE(view()->url(), QUrl(assetsPage()));
+        QTRY_COMPARE(loaded.size(), 2);
         const auto count = [&] { return site->requests.count("assets.clip-studio.com/en-us/"); };
         const qsizetype before = count();
         web->reload();
         QTRY_VERIFY(count() > before);
+        QTRY_COMPARE(loaded.size(), 3);
         QVERIFY(!load("https://assets.clip-studio.com/broken"));
         QCOMPARE(problems, QStringList());
     }
@@ -317,6 +321,8 @@ private slots:
         QFETCH(QString, link);
         QFETCH(QString, external);
         QFETCH(QString, shown);
+        if (QFontDatabase::families().isEmpty())
+            QSKIP("Without any font, Chromium ignores clicks.");
         QVERIFY(load(assetsPage()));
         run("document.body.innerHTML = '<a target=_blank style=\"position:fixed;inset:0\" href=\"" + target + "\">x</a>'");
         // Chromium wants a real click for a new window.
@@ -332,6 +338,8 @@ private slots:
 
     void clickOnAnotherSite()
     {
+        if (QFontDatabase::families().isEmpty())
+            QSKIP("Without any font, Chromium ignores clicks.");
         QVERIFY(load(assetsPage()));
         run("document.body.innerHTML = '<a style=\"position:fixed;inset:0\" href=\"https://example.com/x\">x</a>'");
         QTest::mouseClick(view()->focusProxy(), Qt::LeftButton, {}, {200, 200});

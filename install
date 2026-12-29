@@ -5,7 +5,13 @@ set -eu
 cd "$(dirname "$0")"
 
 packages() {
-    names() { sed -n "s/^$1 \(bridge\|pens\|desktop\) //p" resources/packages | tr ' ' '\n' | awk '!seen[$0]++' | paste -sd ' ' -; }
+    names() {
+        list=
+        for name in $(sed -n "s/^$1 \(bridge\|pens\|desktop\) //p" resources/packages); do
+            case " $list " in *" $name "*) ;; *) list="$list $name" ;; esac
+        done
+        echo "${list# }"
+    }
     system=$(. "${CSP_BRIDGE_OS_RELEASE:-/etc/os-release}" && echo " $ID ${ID_LIKE:-} ")
     case $system in
     *" arch "*) echo "sudo pacman -S --needed $(names arch)" ;;
